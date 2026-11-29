@@ -2,6 +2,8 @@
 
 How to make the RIFT-Arch training samples with `scripts/make_dataset.py`: start the run, pause it, back it up, and let it continue by itself after a crash or a restart. Read it once fully before the first long run.
 
+**Current plan (29 Nov): both laptops, overnight, alternate blocks of 20 IDs on TKR's and Waleed's laptops. The step-by-step for that is `docs/overnight-run.md`;** this page is the full reference.
+
 ## What a run makes
 
 For every shape from `scripts/make_shapes.py`: the teacher's homework, 100 calibration hits that set six break thresholds, and 50 labelled hits on 256 cells, each labelled at all six strengths (2, 4, 6, 8, 10 and 12% broken off).
@@ -77,7 +79,7 @@ Double-click **`scripts\run_dataset.bat`**, or run it from any window:
 scripts\run_dataset.bat
 ```
 
-With no options it runs `make_dataset.py --ids 0-1999 --workers 2` (plus `--backup-dir` if you set `BACKUP`). It activates `rift-teacher` itself, so no Miniforge Prompt is needed. Any `make_dataset.py` options can be passed instead, for example `scripts\run_dataset.bat --ids 0-1999 --every 2 --offset 0` for the even IDs only.
+With no options it runs `make_dataset.py --ids 0-1999 --workers 2` (plus `--backup-dir` if you set `BACKUP`). It activates `rift-teacher` itself, so no Miniforge Prompt is needed. `scripts\run_dataset.bat tkr 07:30` and `scripts\run_dataset.bat waleed 07:30` run one laptop's half of IDs 0–1999 (alternate blocks of 20 IDs, `--every 2 --offset 0|1 --block 20`) and start no new shape after 07:30 (`--until`; leave out the time to run until done). Any `make_dataset.py` options can be passed instead, for example `scripts\run_dataset.bat --ids 0-19 --workers 2`.
 
 If Miniforge is not in `%USERPROFILE%\miniforge3` or `C:\dev\miniforge3`, first run `set CONDA_ROOT=<your Miniforge folder>` in the same window.
 
@@ -134,6 +136,6 @@ Pause and stop never cut off a running shape, so no work is lost. A pause surviv
 4. Share `data\rift-arch\samples_v2\` and `data\rift-arch\shapes.jsonl` through Google Drive (never Git).
 5. Delete the Startup shortcut.
 
-## Splitting the run between two laptops (later)
+## Splitting the run between two laptops
 
-Both laptops need the same shapes first: compare their `data\rift-arch\shapes.jsonl` (the `md5` of every ID must match). Then one laptop runs `scripts\run_dataset.bat --ids 0-1999 --workers 2 --every 2 --offset 0` and the other `... --offset 1`, and the two `samples_v2` folders are merged by copying (file names never clash, and every sample records its own settings).
+This is the current plan; the step-by-step is `docs/overnight-run.md`. Both laptops need the same shapes first (`scripts/compare_shapes.py` must say IDENTICAL). The halves are alternate blocks of 20 IDs (`--every 2 --offset 0|1 --block 20`, or `run_dataset.bat tkr|waleed`), so both hold every family in the same mix. The two `samples_v2` folders are merged by copying: file names never clash, and every sample records its own settings.
