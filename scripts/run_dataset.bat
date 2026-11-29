@@ -1,7 +1,10 @@
 @echo off
 rem Run make_dataset.py and start it again by itself if it crashes.
 rem
-rem   scripts\run_dataset.bat                      the full set: IDs 0-1999, 2 shapes at once
+rem   scripts\run_dataset.bat even 07:30           even IDs (TKR's laptop), 2 at once; no new
+rem                                                shape after 07:30 (leave out the time to run on)
+rem   scripts\run_dataset.bat odd 07:30            odd IDs (Waleed's laptop), the same
+rem   scripts\run_dataset.bat                      the full set on one laptop: IDs 0-1999, 2 at once
 rem   scripts\run_dataset.bat --ids 0-19           any make_dataset.py options instead
 rem
 rem Double-click it, run it from any window, or put a shortcut to it in the Startup folder
@@ -10,7 +13,7 @@ rem from its own location and activates rift-teacher, so no Miniforge Prompt is 
 rem
 rem make_dataset.py's exit code decides what happens next:
 rem   0   every shape is done            -> end
-rem   10  stopped on request (STOP file, Ctrl+C) -> end
+rem   10  stopped on request (STOP file, Ctrl+C, the --until time) -> end
 rem   11  five shapes failed in a row    -> end (fix the setup first, then start again)
 rem   any other code (a crash)           -> wait one minute, start again (at most 20 times)
 rem Finished shapes are always skipped, so a restart only redoes the shapes that were running.
@@ -42,6 +45,12 @@ set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 
 set "ARGS=%*"
+rem The two-laptop split: even IDs on one laptop, odd IDs on the other (docs/run-dataset.md).
+set "SPLIT="
+if /i "%~1"=="even" set "SPLIT=--every 2 --offset 0"
+if /i "%~1"=="odd" set "SPLIT=--every 2 --offset 1"
+if defined SPLIT set "ARGS=--ids 0-1999 %SPLIT% --workers 2"
+if defined SPLIT if not "%~2"=="" set "ARGS=%ARGS% --until %~2"
 if "%ARGS%"=="" set "ARGS=--ids 0-1999 --workers 2"
 if not "%BACKUP%"=="" set ARGS=%ARGS% --backup-dir "%BACKUP%"
 
@@ -57,7 +66,7 @@ if "%CODE%"=="0" (
     goto end
 )
 if "%CODE%"=="10" (
-    echo ==== Stopped on request. Run this file again to continue where it stopped.
+    echo ==== Stopped: STOP, Ctrl+C or the end time. Run this file again to continue where it stopped.
     goto end
 )
 if "%CODE%"=="11" (

@@ -696,6 +696,9 @@ class Control:
       PAUSE   no new shape starts; running shapes finish; the run waits until it is gone
       STOP    no new shape starts; running shapes finish; then the run ends (EXIT_STOPPED)
 
+    --until HH:MM does the same as STOP at that clock time, for runs that must end in the
+    morning (the shapes running then still finish, a few minutes later).
+
     A shape is never cut off by pause or stop, so no work is lost. Ctrl+C acts like STOP;
     a second Ctrl+C stops at once (the running shapes are then made again next run).
     """
@@ -708,11 +711,29 @@ class Control:
         self.failing = False  # stopped by a failure streak
         self.ctrl_c = 0       # Ctrl+C presses so far
         self.info = {}        # shown by dataset_control.py status
+        self.deadline = None  # --until: no new shape starts after this time (seconds since epoch)
 
     def stopping(self):
         if self.reason is None and self.stop_file.exists():
             self.reason = "stop requested (STOP file)"
+        if self.reason is None and self.deadline is not None and time.time() >= self.deadline:
+            self.reason = f"--until {time.strftime('%H:%M', time.localtime(self.deadline))} reached"
         return self.reason is not None
+
+
+def parse_until(text, now=None):
+    """--until HH:MM as seconds since epoch: the next time the clock shows HH:MM.
+
+    The next one, so 07:30 given at 23:00 means tomorrow morning. It is a clock time,
+    not a duration, so a run restarted after a crash still ends at the same time.
+    """
+    import datetime as dt
+    hour, minute = (int(x) for x in text.split(":"))
+    now = dt.datetime.now() if now is None else now
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if end <= now:
+        end += dt.timedelta(days=1)
+    return end.timestamp()
 
     def paused(self):
         return self.pause_file.exists()
@@ -755,6 +776,8 @@ def main():
     p.add_argument("--workers", type=int, default=1,
                    help="shapes at once (each in its own process); 0 = in this process, for debugging")
     p.add_argument("--timeout", type=float, default=1800, help="seconds before a shape is stopped")
+    p.add_argument("--until", default=None, metavar="HH:MM",
+                   help="start no new shape after this clock time (e.g. 07:30), for overnight runs")
     p.add_argument("--push", choices=PUSH_RULES, default=PUSH)
     p.add_argument("--cage", type=int, default=TEACHER["cage"], help="testing only; D1 says 5000")
     p.add_argument("--modes", type=int, default=TEACHER["modes"], help="testing only; D1 says 20")
@@ -778,6 +801,8 @@ def main():
             "pictures": not args.no_pictures, "ignore_ctrl_c": True}
     check_not_mixed(args.samples_dir, opts)
     control = Control(args.samples_dir)
+    if args.until:
+        control.deadline = parse_until(args.until)
     if control.stop_file.exists():  # starting the run means: run. An old STOP must not end it.
         control.stop_file.unlink()
     part = f", every {args.every} from {args.offset}" if args.every > 1 else ""
@@ -815,6 +840,9 @@ def generate(run, args, ids, opts, control):
     run.note(f"{len(ids)} shapes asked for, {len(ids) - len(todo)} already done, {len(todo)} to make; "
              f"{push_note}, {STRENGTH_STAT} strength rule, cage {opts['cage']}, {opts['modes']} modes, "
              f"{args.workers or 'no'} helper process{'es' * (args.workers != 1)}.")
+    if control.deadline is not None:
+        run.note(f"No new shape starts after {time.strftime('%a %H:%M', time.localtime(control.deadline))} "
+                 f"(--until); the shapes running then still finish.")
     run.note("Pause, resume or stop from another window: python scripts/dataset_control.py "
              "pause | resume | stop | status. Ctrl+C here finishes the running shapes, then stops.")
     if control.paused():
@@ -831,7 +859,7 @@ def generate(run, args, ids, opts, control):
         run.note(f"Backups go to {args.backup_dir}: {copied} files from earlier runs copied now."
                  if err is None else f"Backup folder {args.backup_dir} cannot be written ({err}); "
                  f"the run goes on without backups until it can.")
-    control.info = {"ids": args.ids, "every": args.every, "offset": args.offset, "asked": len(ids),
+    control.info = {"until": args.until, "ids": args.ids, "every": args.every, "offset": args.offset, "asked": len(ids),
                     "to_make": len(todo), "made_this_run": 0, "failed_this_run": 0,
                     "workers": args.workers, "started": time.time()}
 
@@ -1013,11 +1041,12 @@ def summarise(run, args, records, asked, wall_pace=None):
     at_once = max(args.workers, 1)
     if wall_pace:  # measured: real time per shape in this run, with the waiting included
         estimate = (f" This run: {wall_pace:.0f} s of real time per shape with {at_once} at once (each shape "
-                    f"took a median {pace:.0f} s), so 2,000 shapes take about {2000 * wall_pace / 3600:.0f} "
-                    f"hours on this laptop.") if pace else ""
+                    f"took a median {pace:.0f} s), so 1,000 shapes (one laptop's half) take about "
+                    f"{1000 * wall_pace / 3600:.0f} hours on this laptop, 2,000 about "
+                    f"{2000 * wall_pace / 3600:.0f}.") if pace else ""
     else:  # nothing new made: estimate from the shapes' own times
-        estimate = (f" At the median pace ({pace:.0f} s per shape, {at_once} at once), 2,000 shapes "
-                    f"take about {2000 * pace / at_once / 3600:.0f} hours on one laptop.") if pace else ""
+        estimate = (f" At the median pace ({pace:.0f} s per shape, {at_once} at once), 1,000 shapes "
+                    f"take about {1000 * pace / at_once / 3600:.0f} hours on one laptop.") if pace else ""
     memory = [r["peak_memory_gb"] for r in ok if r.get("peak_memory_gb")]
     if memory:
         estimate += (f" Peak memory per shape: median {np.median(memory):.1f} GB, "
