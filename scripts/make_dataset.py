@@ -769,10 +769,27 @@ def keep_awake(on):
 # ---------------------------------------------------------------- main (runs the helpers)
 
 
+def utf8_output():
+    """Print in UTF-8 even when the output is redirected to a file or an old console:
+    Windows' default code page cannot print the progress marks, and the error it raises
+    would end the run with a crash code instead of its real result."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if (stream.encoding or "").lower().replace("-", "") != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main():
+    utf8_output()
     p = argparse.ArgumentParser(description="Make RIFT-Arch training samples with the teacher.")
     p.add_argument("--ids", default="0-19", help="shape IDs, e.g. 0-19 or 0-1999 or 3,7,40-59")
-    p.add_argument("--every", type=int, default=1, help="only IDs where id %% every == offset")
+    p.add_argument("--every", type=int, default=1,
+                   help="only IDs where (id // block) %% every == offset: splits a run between laptops")
+    p.add_argument("--block", type=int, default=1,
+                   help="split in blocks of this many IDs (20 = one full family cycle, so every laptop "
+                        "gets every family in the same mix; 1 = plain even/odd IDs)")
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--workers", type=int, default=1,
                    help="shapes at once (each in its own process); 0 = in this process, for debugging")
@@ -792,7 +809,10 @@ def main():
     p.add_argument("--out-dir", type=Path, default=OUT_DIR)
     p.add_argument("--fm-dir", type=Path, default=DEFAULT_FM_DIR)
     args = p.parse_args()
-    ids = [i for i in parse_ids(args.ids) if i % args.every == args.offset]
+    # Splitting by single IDs would give one laptop every wall and the other every slab and
+    # beam (make_shapes.CYCLE puts those families on even and odd slots); blocks of 20 IDs
+    # are whole family cycles, so both halves hold the same mix and take the same time.
+    ids = [i for i in parse_ids(args.ids) if (i // args.block) % args.every == args.offset]
     args.samples_dir = args.samples_dir or args.data_dir / SAMPLES
     args.samples_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "pictures").mkdir(parents=True, exist_ok=True)
@@ -806,7 +826,8 @@ def main():
         control.deadline = parse_until(args.until)
     if control.stop_file.exists():  # starting the run means: run. An old STOP must not end it.
         control.stop_file.unlink()
-    part = f", every {args.every} from {args.offset}" if args.every > 1 else ""
+    part = (f", {'block' if args.block > 1 else 'ID'} {args.offset} of every {args.every}"
+            + (f" (blocks of {args.block})" if args.block > 1 else "")) if args.every > 1 else ""
     title = f"Dataset: RIFT-Arch samples v{DATASET_VERSION}, IDs {args.ids}{part}"
     keep_awake(True)
     try:
@@ -860,7 +881,7 @@ def generate(run, args, ids, opts, control):
         run.note(f"Backups go to {args.backup_dir}: {copied} files from earlier runs copied now."
                  if err is None else f"Backup folder {args.backup_dir} cannot be written ({err}); "
                  f"the run goes on without backups until it can.")
-    control.info = {"until": args.until, "ids": args.ids, "every": args.every, "offset": args.offset, "asked": len(ids),
+    control.info = {"until": args.until, "ids": args.ids, "every": args.every, "offset": args.offset, "block": args.block, "asked": len(ids),
                     "to_make": len(todo), "made_this_run": 0, "failed_this_run": 0,
                     "workers": args.workers, "started": time.time()}
 
