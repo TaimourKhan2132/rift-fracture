@@ -153,3 +153,19 @@ Variety in 2,000 IDs (first draw of each, from the sizes alone):
 | `run_dataset.bat` with output redirected | First crashed on printing a progress mark (Windows code page): exit code 1, 20 restarts. Fixed by forcing UTF-8 output; then exit code 0 and ended |
 
 The v2 samples themselves: 4 of 4 made, purity 98.7–99.5%, peak memory 0.6–0.9 GB with the test teacher. **Not tested yet:** Ctrl+C in a real console window, the Startup shortcut after a reboot, a real sleep, and a crashed helper. **Next:** the v2 pilot on IDs 0–19 with the real teacher (option B) on TKR's laptop.
+
+## Dataset v2 pilot on Waleed's laptop, and the two-laptop split (29 Nov)
+
+**Plan change:** the bulk run is split across both laptops, over 4 nights of about 8 hours (`docs/overnight-run.md`).
+
+**Pilot:** `run_dataset.bat --ids 1-39 --every 2 --offset 1 --workers 2` on Waleed's laptop (Ryzen 7 7445HS, 15 GB, plugged in, best performance mode). Real teacher (option B), mass push, mean strength rule, two shapes at once.
+
+- **20 of 20 made, none failed.**
+- **Time:** 87 s of real time per shape (each shape a median 167 s, range 123–227 s; L-corners slowest). So 1,000 shapes take about 24 hours on this laptop, against about 23 on TKR's (83 s, 8 Nov). Peak memory 0.6–0.9 GB per shape.
+- **Strength calibration:** all six thresholds distinct on every shape. The calibration mean hit within 0.4 points of every target.
+- **Labels:** purity 96.3–99.3% per shape. Distinct outcomes at 6% strength: 38–50 of 50 on most shapes; 31 and 8 on the two round pillars (#29, #9). On #9 the median labelled hit breaks off 0% at 2% and 6% strength: most hits break nothing and the average comes from a few weak spots, the trade-off the strength audit described.
+
+**Found by the pilot:**
+- My first `--until` version broke the run: every start crashed at once (a helper function had been inserted between two of `Control`'s methods). Fixed before any sample was made.
+- A plain even/odd split gives one laptop all 500 walls and the other all 300 slabs and 200 beams, because `make_shapes.CYCLE` puts those families on alternate slots (the pilot's 20 odd IDs held no wall). The run is therefore split by alternate blocks of 20 IDs, one full family cycle each (`--block 20`): each half holds 250 walls, 150 L-corners, 150 arches, 150 slabs, 100 beams and 100 of each pillar. Checked with a paused run: Waleed's half of IDs 0–79 is 20–39 and 60–79.
+- A run started without the launcher, with its output redirected to a file, crashed while printing a progress mark (Windows code page), so a stopped run ended with code 1 instead of 10. `make_dataset.py` now switches its own output to UTF-8.
