@@ -68,7 +68,8 @@ def status(samples):
     if state in ("running", "paused", "stopping") and age > 120:
         state += f" (but no sign of life for {ago(age)[:-4]}: the run has probably ended or the laptop slept)"
     print(f"  run: {state}, last report {ago(age)}, IDs {st.get('ids')}"
-          + (f" every {st.get('every')} from {st.get('offset')}" if st.get("every", 1) > 1 else ""))
+          + (f", part {st.get('offset')} of {st.get('every')} (blocks of {st.get('block', 1)})"
+             if st.get("every", 1) > 1 else ""))
     if st.get("running"):
         print("  working on: " + ", ".join(f"#{i:05d}" for i in st["running"]))
     if st.get("until"):
