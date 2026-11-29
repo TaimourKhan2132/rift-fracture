@@ -721,6 +721,19 @@ class Control:
         return self.reason is not None
 
 
+    def paused(self):
+        return self.pause_file.exists()
+
+    def heartbeat(self, state, running=()):
+        """Write what the run is doing, for dataset_control.py status (never fatal)."""
+        try:
+            write_json(self.status_file, {**self.info, "pid": os.getpid(), "state": state,
+                                          "updated": time.time(), "running": sorted(running),
+                                          "stop_reason": self.reason})
+        except OSError:
+            pass
+
+
 def parse_until(text, now=None):
     """--until HH:MM as seconds since epoch: the next time the clock shows HH:MM.
 
@@ -734,18 +747,6 @@ def parse_until(text, now=None):
     if end <= now:
         end += dt.timedelta(days=1)
     return end.timestamp()
-
-    def paused(self):
-        return self.pause_file.exists()
-
-    def heartbeat(self, state, running=()):
-        """Write what the run is doing, for dataset_control.py status (never fatal)."""
-        try:
-            write_json(self.status_file, {**self.info, "pid": os.getpid(), "state": state,
-                                          "updated": time.time(), "running": sorted(running),
-                                          "stop_reason": self.reason})
-        except OSError:
-            pass
 
 
 def keep_awake(on):
