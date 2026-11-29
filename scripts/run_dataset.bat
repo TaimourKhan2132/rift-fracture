@@ -1,9 +1,11 @@
 @echo off
 rem Run make_dataset.py and start it again by itself if it crashes.
 rem
-rem   scripts\run_dataset.bat even 07:30           even IDs (TKR's laptop), 2 at once; no new
+rem   scripts\run_dataset.bat tkr 07:30            TKR's half of IDs 0-1999, 2 at once; no new
 rem                                                shape after 07:30 (leave out the time to run on)
-rem   scripts\run_dataset.bat odd 07:30            odd IDs (Waleed's laptop), the same
+rem   scripts\run_dataset.bat waleed 07:30         Waleed's half, the same
+rem   (halves are alternate blocks of 20 IDs, one full family cycle each: TKR 0-19, 40-59, ...;
+rem    Waleed 20-39, 60-79, ...; so both halves hold every family in the same mix)
 rem   scripts\run_dataset.bat                      the full set on one laptop: IDs 0-1999, 2 at once
 rem   scripts\run_dataset.bat --ids 0-19           any make_dataset.py options instead
 rem
@@ -21,8 +23,9 @@ rem Finished shapes are always skipped, so a restart only redoes the shapes that
 setlocal
 cd /d "%~dp0.."
 
-rem Optional: set a backup folder here, for example: set "BACKUP=G:\My Drive\RIFT\backup_v2"
-set "BACKUP="
+rem Optional backup folder: type  set BACKUP=G:\My Drive\RIFT\backup_v2  in the window
+rem before starting this file, or remove "rem " from the next line and put your folder there.
+rem set "BACKUP=G:\My Drive\RIFT\backup_v2"
 
 if "%CONDA_ROOT%"=="" if exist "%USERPROFILE%\miniforge3\Scripts\activate.bat" set "CONDA_ROOT=%USERPROFILE%\miniforge3"
 if "%CONDA_ROOT%"=="" if exist "C:\dev\miniforge3\Scripts\activate.bat" set "CONDA_ROOT=C:\dev\miniforge3"
@@ -45,10 +48,10 @@ set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 
 set "ARGS=%*"
-rem The two-laptop split: even IDs on one laptop, odd IDs on the other (docs/run-dataset.md).
+rem The two-laptop split (docs/overnight-run.md): alternate blocks of 20 IDs.
 set "SPLIT="
-if /i "%~1"=="even" set "SPLIT=--every 2 --offset 0"
-if /i "%~1"=="odd" set "SPLIT=--every 2 --offset 1"
+if /i "%~1"=="tkr" set "SPLIT=--every 2 --offset 0 --block 20"
+if /i "%~1"=="waleed" set "SPLIT=--every 2 --offset 1 --block 20"
 if defined SPLIT set "ARGS=--ids 0-1999 %SPLIT% --workers 2"
 if defined SPLIT if not "%~2"=="" set "ARGS=%ARGS% --until %~2"
 if "%ARGS%"=="" set "ARGS=--ids 0-1999 --workers 2"
