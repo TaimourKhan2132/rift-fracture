@@ -71,6 +71,8 @@ def status(samples):
           + (f" every {st.get('every')} from {st.get('offset')}" if st.get("every", 1) > 1 else ""))
     if st.get("running"):
         print("  working on: " + ", ".join(f"#{i:05d}" for i in st["running"]))
+    if st.get("until"):
+        print(f"  ends: no new shape after {st['until']} (--until)")
     if st.get("stop_reason"):
         print(f"  stop reason: {st['stop_reason']}")
     made, to_make = st.get("made_this_run", 0), st.get("to_make", 0)
