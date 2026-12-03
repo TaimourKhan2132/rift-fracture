@@ -1,13 +1,16 @@
 @echo off
 rem Run make_dataset.py and start it again by itself if it crashes.
 rem
-rem   scripts\run_dataset.bat tkr 07:30            TKR's half of IDs 0-1999, 2 at once; no new
+rem   scripts\run_dataset.bat tkr 07:30            TKR's half of IDs 0-1999, 4 at once; no new
 rem                                                shape after 07:30 (leave out the time to run on)
 rem   scripts\run_dataset.bat waleed 07:30         Waleed's half, the same
 rem   (halves are alternate blocks of 20 IDs, one full family cycle each: TKR 0-19, 40-59, ...;
 rem    Waleed 20-39, 60-79, ...; so both halves hold every family in the same mix)
-rem   scripts\run_dataset.bat                      the full set on one laptop: IDs 0-1999, 2 at once
+rem   scripts\run_dataset.bat                      the full set on one laptop: IDs 0-1999, 4 at once
 rem   scripts\run_dataset.bat --ids 0-19           any make_dataset.py options instead
+rem   (dataset v2 was made with: --ids 0-999 / --ids 1000-1999 --workers 4 --until 07:30)
+rem 4 at once: about 2.25-2.8 times as many shapes per hour as 1, identical samples
+rem (docs/data-log.md, "1 worker against 4 workers").
 rem
 rem Double-click it, run it from any window, or put a shortcut to it in the Startup folder
 rem so the run continues by itself after a restart (docs/run-dataset.md). It finds the repo
@@ -52,9 +55,9 @@ rem The two-laptop split (docs/overnight-run.md): alternate blocks of 20 IDs.
 set "SPLIT="
 if /i "%~1"=="tkr" set "SPLIT=--every 2 --offset 0 --block 20"
 if /i "%~1"=="waleed" set "SPLIT=--every 2 --offset 1 --block 20"
-if defined SPLIT set "ARGS=--ids 0-1999 %SPLIT% --workers 2"
+if defined SPLIT set "ARGS=--ids 0-1999 %SPLIT% --workers 4"
 if defined SPLIT if not "%~2"=="" set "ARGS=%ARGS% --until %~2"
-if "%ARGS%"=="" set "ARGS=--ids 0-1999 --workers 2"
+if "%ARGS%"=="" set "ARGS=--ids 0-1999 --workers 4"
 if not "%BACKUP%"=="" set ARGS=%ARGS% --backup-dir "%BACKUP%"
 
 set /a TRIES=0
