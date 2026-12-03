@@ -29,7 +29,9 @@ docs/run-dataset.md.
 
 Usage (Miniforge Prompt, rift-teacher active, repo root):
     python scripts/make_dataset.py --ids 0-19                      the pilot
-    python scripts/make_dataset.py --ids 0-1999 --workers 2        the full set, one laptop
+    python scripts/make_dataset.py --ids 0-1999 --workers 4        the full set, one laptop
+    python scripts/make_dataset.py --ids 0-999 --workers 4 --until 07:30   one laptop's range, overnight
+                                    (as dataset v2 was made: TKR 0-999, Waleed 1000-1999)
     python scripts/make_dataset.py --ids 0-1999 --every 2 --offset 0   even IDs (laptop 1)
     python scripts/make_dataset.py --ids 0-1999 --every 2 --offset 1   odd IDs (laptop 2)
 
