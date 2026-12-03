@@ -198,7 +198,7 @@ The first 15 shapes (29 Nov evening, 63.7 s each) were a short start before the 
 - Each shape on its own took a median 167 s (106–289 s), because four share the processor.
 - Peak memory: median 0.57 GB per shape, highest 1.22 GB, so four at once stay under 5 GB of the 15 GB.
 - At about 44.5 s a shape, 1,000 shapes take about 12.4 hours, under 2 nights. With 2 workers the pilot measured 87 s a shape, which is about 24 hours or 3 nights.
-- TKR's laptop: 1,000 made with 4 workers; its time per shape was not logged here.
+- TKR's laptop: 1,000 made with 4 workers; time not logged. To add it later, run `python scripts/run_stats.py --ids 0-999` on that laptop: it gives each night's real time per shape from the samples' save times, the same way as the numbers above.
 
 ### 1 worker against 4 workers (3 Dec)
 
