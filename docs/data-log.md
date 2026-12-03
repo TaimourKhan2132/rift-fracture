@@ -169,3 +169,104 @@ The v2 samples themselves: 4 of 4 made, purity 98.7–99.5%, peak memory 0.6–0
 - My first `--until` version broke the run: every start crashed at once (a helper function had been inserted between two of `Control`'s methods). Fixed before any sample was made.
 - A plain even/odd split gives one laptop all 500 walls and the other all 300 slabs and 200 beams, because `make_shapes.CYCLE` puts those families on alternate slots (the pilot's 20 odd IDs held no wall). The run is therefore split by alternate blocks of 20 IDs, one full family cycle each (`--block 20`): each half holds 250 walls, 150 L-corners, 150 arches, 150 slabs, 100 beams and 100 of each pillar. Checked with a paused run: Waleed's half of IDs 0–79 is 20–39 and 60–79.
 - A run started without the launcher, with its output redirected to a file, crashed while printing a progress mark (Windows code page), so a stopped run ended with code 1 instead of 10. `make_dataset.py` now switches its own output to UTF-8.
+
+## Bulk generation of dataset v2 (29 Nov – 1 Dec)
+
+**Result:** all 2,000 shapes were run through the teacher, and **1,999 samples were made**. One shape, #1144, fails in fracture-modes on every run and is excluded (see "Shape #1144" below).
+
+| Laptop | Shape IDs | Workers | Made | Failed |
+|---|---|---|---|---|
+| TKR (Ryzen 5 8645HS, 6 cores, 12 threads, 15.2 GB) | 0–999 | 4 | 1,000 | 0 |
+| Waleed (Ryzen 7 7445HS, 15 GB) | 1000–1999 | 4 | 999 | 1 (#1144) |
+| **Total** | **0–1999** | | **1,999** | **1** |
+
+**How the run differed from the plan in `docs/overnight-run.md`** (written 29 Nov, before the run):
+
+- **Split:** two ranges, TKR 0–999 and Waleed 1000–1999, instead of alternating blocks of 20. Both halves finished, so the full set is the same either way; the block split (`--block 20`, `run_dataset.bat tkr|waleed`) stays available for a run that may not finish.
+- **Workers:** 4 shapes at once on each laptop instead of 2. Every shape runs in its own helper process, and the worker count is not part of a sample's settings: the same shape gives a byte-identical sample with 1 or 4 workers (checked below).
+- **Settings:** dataset v2 throughout (option B, mass push, mean strength rule). Every sample's `.json` records them, and the generator refuses to mix samples made with other settings.
+
+**Speed on Waleed's laptop during the run** (finish times of the 999 samples):
+
+| Night | Shapes made | Real time per shape |
+|---|---|---|
+| 30 Nov, 01:40–08:47 | 575 | 44.6 s |
+| 1 Dec, 00:17–05:17 | 409 | 44.1 s |
+
+The first 15 shapes (29 Nov evening, 63.7 s each) were a short start before the first night.
+
+- Each shape on its own took a median 167 s (106–289 s), because four share the processor.
+- Peak memory: median 0.57 GB per shape, highest 1.22 GB, so four at once stay under 5 GB of the 15 GB.
+- At about 44.5 s a shape, 1,000 shapes take about 12.4 hours, under 2 nights. With 2 workers the pilot measured 87 s a shape, which is about 24 hours or 3 nights.
+- TKR's laptop: 1,000 made with 4 workers; its time per shape was not logged here.
+
+### 1 worker against 4 workers (3 Dec)
+
+**What was run:** the same 4 shapes (IDs 1000–1003: wall, L-corner, arch, slab), once with 1 worker (one after the other) and once with 4 workers (all at once).
+- Laptop: Waleed's, plugged in, best performance mode, nothing else running.
+- Command: `run_dataset.bat --ids 1000-1003 --workers 1|4`, into a separate test folder.
+
+| | 1 worker | 4 workers |
+|---|---|---|
+| Real time for the 4 shapes | 493 s | 219 s |
+| Real time per shape (the generator's own measure) | 123 s | 54 s |
+| One shape on its own: wall / L-corner / arch / slab | 111 / 148 / 118 / 111 s | 175 / 216 / 180 / 175 s |
+| Peak memory per shape | 0.53–0.95 GB | 0.54–0.95 GB |
+| Samples | 4 made | 4 made, **byte-identical** to the 1-worker samples (same `.npz` checksums) |
+
+- **4 workers make shapes 2.25× faster** (493 s against 219 s). Each shape is about 1.5× slower on its own, because the four share the processor's cores and cache, but four run at once.
+- In the long overnight run, 4 workers averaged 44.5 s a shape. That is faster than the 54 s here, because a 4-shape test includes the start, and the end where fewer than 4 shapes are left. Against one at a time (123 s) that is about **2.8×** the shapes per hour; against the 2-worker pilot (87 s) about **2×**.
+- The worker count changes only the speed, never the labels.
+
+### Shape #1144: why it fails
+
+**The shape:** a wall with 2 windows (`data/rift-arch/shapes/01144.obj`).
+- 4.115 × 3.510 × 0.198 m, 17,844 triangles.
+- Made by `make_shapes.py` on its first draw, and it passed every shape check: closed, one piece, 2 holes, volume ratio 0.993, smallest angle 27.9°.
+- It is a correct, ordinary shape.
+
+**The error,** every time the shape is tried: in the bulk run, in a re-run, and when its mesh was rebuilt by hand on 3 Dec:
+
+```
+RuntimeError: Factor is exactly singular
+  fracture_modes.compute_modes
+  -> compute_fracture_modes.py line 35: eigsh(-Q_unexploded, num_modes, massmatrix_unexploded, which='LM', sigma=0)
+  -> scipy arpack: splu(-Q_unexploded)    (SuperLU: a zero pivot)
+```
+
+It happens in the teacher's homework, at step 3 of 4 (the mode solve), before any hit or label.
+
+**Where in fracture-modes:**
+- The first step of the mode solve takes the Laplacian eigenmodes of the tet mesh. `Q_unexploded` is the cotangent Laplacian `igl.cotmatrix(vertices, elements)`, and `massmatrix_unexploded` is the tets' mass matrix.
+- They ask scipy's `eigsh` for the eigenvalues nearest zero with **shift-invert at sigma = 0**. That first factorises `-Q - 0·M = -Q` with an LU decomposition.
+
+**Why that can fail:**
+- A Laplacian is **always singular**: a constant value at every node has zero Laplacian, so `Q` has a zero eigenvalue on any connected mesh.
+- An exact LU factorisation of a singular matrix must meet a zero pivot. On almost every mesh, floating-point rounding leaves that pivot as a tiny non-zero number, so the factorisation and the eigen-solve go through; the zero mode is then just one of the returned modes.
+- On #1144's mesh, the rounding happened to give a pivot of exactly zero, and SuperLU stops.
+- Nothing is random here. The cage, the tetgen mesh and the factorisation are deterministic, so the same shape fails every time, on any run and with any worker count.
+
+**Checked, 3 Dec:** the teacher's mesh for #1144 was rebuilt exactly as `make_dataset.py` builds it (cage 5,000 faces, grid 256, tetgen minratio 1.5) and compared with two walls that work.
+
+| | #1144 (fails) | #1140 (works) | #1148 (works) |
+|---|---|---|---|
+| Tet mesh | 10,501 tets, 3,139 nodes | 11,573 tets, 3,295 nodes | 12,802 tets, 3,528 nodes |
+| Unused nodes, zero-volume tets, separate pieces | none, none, 1 piece | none, none, 1 piece | none, none, 1 piece |
+| Smallest tet volume | 6.7e-8 | 5.5e-8 | 5.5e-8 |
+| LU of `-L` (`scipy.sparse.linalg.splu`) | **fails: exactly singular** | succeeds | succeeds |
+| Thickness after scaling to unit size | 0.048 | 0.061 | 0.102 |
+
+- The tet mesh of #1144 is healthy: no broken or missing elements.
+- The failure is reproduced outside our pipeline with one call, `splu(-igl.cotmatrix(nodes, tets))`. So it is not caused by our code, the mass push (D5) or the strength rule (D3), which all come later.
+- #1144 is the thinnest of the three walls: 0.048 of its longest side, just above the generator's minimum of 0.045. A thin shape gives a cage only a few tets thick, which may make an exact zero pivot more likely. With one failure in 2,000 shapes this cannot be tested, so it stays a guess.
+
+**Why it is not fixed:**
+- Possible fixes are a small non-zero shift (`sigma = -1e-8`), adding a tiny multiple of `M` to `Q`, or a slightly different cage for this shape.
+- Each would change fracture-modes' computation or the teacher settings for one sample only, while 1,999 samples use the code as it stands. That breaks the dataset rule that every sample is made the same way. Redrawing the shape (a new attempt number) would also make ID 1144 a different shape than in both laptops' `shapes.jsonl`.
+- **Decision:** #1144 is excluded. The dataset has 1,999 samples: 499 walls instead of 500.
+- Its failure record stays in `samples_v2/01144.json` (`status: failed`, `retry: false`, with the traceback), so the generator keeps skipping it and anyone can see why it is missing.
+
+**Lesson:**
+- fracture-modes' mode solve can fail outright on valid input (shift-invert at the Laplacian's own zero eigenvalue).
+- Rate in RIFT-Arch v2: 1 in 2,000 shapes (0.05%).
+- Worth stating in the report as a limit of the teacher. Any later run (for example damaged shapes for RQ3) should expect occasional failures of this kind and record them, not stop on them. The generator already does that.
