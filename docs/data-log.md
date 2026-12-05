@@ -198,7 +198,19 @@ The first 15 shapes (29 Nov evening, 63.7 s each) were a short start before the 
 - Each shape on its own took a median 167 s (106–289 s), because four share the processor.
 - Peak memory: median 0.57 GB per shape, highest 1.22 GB, so four at once stay under 5 GB of the 15 GB.
 - At about 44.5 s a shape, 1,000 shapes take about 12.4 hours, under 2 nights. With 2 workers the pilot measured 87 s a shape, which is about 24 hours or 3 nights.
-- TKR's laptop: 1,000 made with 4 workers; time not logged. To add it later, run `python scripts/run_stats.py --ids 0-999` on that laptop: it gives each night's real time per shape from the samples' save times, the same way as the numbers above.
+**Speed on TKR's laptop** (local sample save times from `python scripts/run_stats.py --ids 0-999`):
+
+| Session | Shapes made | Real time per shape |
+|---|---:|---:|
+| 29 Nov, 17:51–19:12 | 101 | 48.9 s |
+| 30 Nov, 08:51–13:19 | 373 | 43.2 s |
+| 30 Nov, 22:53–1 Dec, 00:40 | 151 | 42.9 s |
+| 1 Dec, 05:03–09:25 | 364 | 43.3 s |
+| 5 Dec, 13:56–14:02 (resume) | 11 | 39.5 s |
+
+- Four workers averaged **43.7 s per shape** across the four bulk sessions (989 samples). The final 11 resumed samples complete IDs 0–999 and are tabulated separately from that average.
+- Compared with the earlier two-worker median-rule pilot (83 s per shape), the four-worker mean-rule bulk sessions produced about **1.9× as many shapes per hour**. This compares observed throughput across two different runs.
+- Per-shape worker time had a median of 165 s (111–291 s). Peak memory was 0.57 GB median and 1.17 GB maximum per shape.
 
 ### 1 worker against 4 workers (3 Dec)
 
