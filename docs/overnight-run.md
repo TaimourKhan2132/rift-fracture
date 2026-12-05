@@ -3,7 +3,7 @@
 > **What was actually done (29 Nov – 1 Dec, details in `docs/data-log.md`, "Bulk generation of dataset v2"):**
 > - **Split by ranges:** TKR made IDs **0–999**, Waleed **1000–1999**, instead of the blocks of 20 below. Both halves finished, so the full set is the same.
 > - **4 workers** on each laptop, not 2: about **44.5 s of real time per shape**, so 1,000 shapes take about **12.4 hours**, under 2 nights. The same shape gives a byte-identical sample with 1 or 4 workers.
-> - **Result:** 1,999 samples. Shape #1144 (a wall) fails in fracture-modes' mode solve on every run and is excluded.
+> - **Result:** 1,999 samples under the original solve. [Recovery of the original wall #1144](data-log.md#recovery-of-the-original-wall-1144-5-dec) brought the verified merged set to 2,000.
 >
 > The commands used were:
 > ```
@@ -113,7 +113,7 @@ In **Miniforge Prompt**, from the repo root, on **both** laptops:
    ```
    scripts\run_dataset.bat --ids 0-1999 --every 2 --offset 1 --block 20 --workers 4 --retry-failed --timeout 3600
    ```
-   (`--offset 0` on TKR's laptop. For the range split that was used: `--ids 0-999` or `--ids 1000-1999` instead of `--ids 0-1999 --every 2 --offset 0|1 --block 20`.) A shape that fails again with the same error, like #1144, fails in the teacher itself: record it and leave it out.
-2. Waleed copies his `data\rift-arch\samples_v2\` to Google Drive. TKR copies the `.npz` and `.json` files into his own `data\rift-arch\samples_v2\`. File names are shape IDs, so the halves never clash. Do not copy `_status.json`, `PAUSE` or `STOP`.
-3. On TKR's laptop, check the merged set. `python scripts\dataset_control.py status` should show 1,999 finished and 1 failed (#1144). Then `python scripts\make_dataset.py --ids 0-1999` must report `2000 already done, 0 to make` (#1144 counts as done: failed for good): it re-checks every file's checksum and settings.
+   (`--offset 0` on TKR's laptop. For the range split that was used, pass `--ids 0-999` or `--ids 1000-1999`.) Record any shape that still fails after retrying.
+2. Stage the transfer and verify each sample against its saved checksum, v2 settings, and local shape manifest. Keep an existing sample when an incoming pilot duplicate matches it. Archive the original #1144 failure and run controls with the transfer. Copy the 999 new successful sample pairs into `data\rift-arch\samples_v2\`.
+3. Check the merged folder for 2,000 successful `.json` and `.npz` pairs with IDs 0–1999. Include the recovered `01144` pair and verify each saved sample checksum.
 4. Log the totals and the summary table in `docs/data-log.md`, on a branch, through a pull request.

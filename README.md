@@ -10,7 +10,7 @@ The goal: breaks close to a physics-based reference, at roughly the cost of toda
 ## Status
 
 - **Week-1 feasibility test** (27 Oct – 7 Nov 2026): passed, GO approved. [`docs/kill-test-log.md`](docs/kill-test-log.md)
-- **Phase 1, the RIFT-Arch dataset** (from 7 Nov): decisions D1–D5 accepted ([`docs/decisions.md`](docs/decisions.md)). 2,000 shapes in 7 families; dataset v2 generated 29 Nov – 1 Dec on both laptops, 4 workers each: **1,999 samples** of 50 hits × 6 strengths on 256 cells (one shape fails in the teacher). [`docs/data-log.md`](docs/data-log.md)
+- **Phase 1, the RIFT-Arch dataset** (from 7 Nov): decisions D1–D5 accepted ([`docs/decisions.md`](docs/decisions.md)). Four workers per laptop generated the bulk of v2 between 29 Nov and 1 Dec. The final resume and recovery of the original wall #1144 brought the merged dataset to **2,000 shapes in 7 families**, each with 50 hits at six strengths on 256 cells. [Data log and recovery recipe](docs/data-log.md#recovery-of-the-original-wall-1144-5-dec).
 - How to run the generators: [`docs/run-dataset.md`](docs/run-dataset.md), [`docs/overnight-run.md`](docs/overnight-run.md).
 
 ## Setup (data generation)

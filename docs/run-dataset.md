@@ -2,7 +2,7 @@
 
 How to make the RIFT-Arch training samples with `scripts/make_dataset.py`: start the run, pause it, back it up, and let it continue by itself after a crash or a restart. Read it once fully before the first long run.
 
-**Dataset v2 was made 29 Nov – 1 Dec on both laptops, overnight, 4 workers each: TKR IDs 0–999, Waleed 1000–1999, 1,999 samples (#1144 fails in the teacher).** The step-by-step for overnight runs is `docs/overnight-run.md`; the results are in `docs/data-log.md`; this page is the full reference.
+**Dataset v2 contains 2,000 verified samples.** The team generated the bulk of v2 on both laptops with four workers each. The final resume and [recovery of the original wall #1144](data-log.md#recovery-of-the-original-wall-1144-5-dec) completed IDs 0–1999. See `docs/overnight-run.md` for the overnight procedure.
 
 ## What a run makes
 
@@ -139,7 +139,7 @@ Pause and stop never cut off a running shape, so no work is lost. A pause surviv
 ## 6. When the run ends
 
 1. Read the summary table and its note: samples made, failures, time per shape, peak memory.
-2. If shapes failed: `python scripts\make_dataset.py --ids 0-1999 --workers 4 --retry-failed --timeout 3600`. A shape that fails again with the same Python error fails in the teacher itself (like #1144, "Factor is exactly singular": data log, "Shape #1144"): record it in the data log and leave it out.
+2. If shapes failed: `python scripts\make_dataset.py --ids 0-1999 --workers 4 --retry-failed --timeout 3600`. Record any failure that persists after retrying. The solver wrapper already retries an exact zero pivot at `sigma=-1e-8`, as documented in the [#1144 recovery](data-log.md#recovery-of-the-original-wall-1144-5-dec).
 3. Copy the summary (`outputs\dataset\log_table.md`) and the totals into `docs/data-log.md`, on a branch, through a pull request.
 4. Share `data\rift-arch\samples_v2\` and `data\rift-arch\shapes.jsonl` through Google Drive (never Git).
 5. Delete the Startup shortcut.
