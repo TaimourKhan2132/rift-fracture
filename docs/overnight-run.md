@@ -31,10 +31,10 @@ Planned with 2 workers, then run with 4:
 
 | Laptop | 2 at once (measured before the run) | 4 at once (measured in the run) | 1,000 shapes with 4 |
 |---|---|---|---|
-| TKR (Ryzen 5 8645HS) | 83 s a shape (8 Nov) | made 1,000, time not logged | under 2 nights |
+| TKR (Ryzen 5 8645HS) | 83 s a shape (8 Nov v1 pilot) | 43.7 s a shape (v2 bulk sessions) | about 12.1 h at the measured rate |
 | Waleed (Ryzen 7 7445HS) | 87 s a shape (pilot, 29 Nov) | 44.5 s a shape (30 Nov and 1 Dec) | about 12.4 h, under 2 nights |
 
-On Waleed's laptop, 4 workers make shapes 2.25× faster than 1 worker on the same 4 shapes, and about 2× faster than 2 workers (data log, "1 worker against 4 workers"). Peak memory with 4 at once stays under 5 GB.
+On TKR's laptop, the observed four-worker v2 throughput was about 1.9× the earlier two-worker v1 pilot. On Waleed's laptop, 4 workers make shapes 2.25× faster than 1 worker on the same 4 shapes, and about 2× faster than 2 workers (data log, "1 worker against 4 workers"). Peak memory with 4 at once stays under 5 GB.
 
 With 2 workers, 4 nights would have left about one night of margin on each laptop. If a laptop is behind after night 3, run it during the day too (`scripts\run_dataset.bat tkr` without a time runs until done). Never lower the teacher settings to save time (project rule: dataset quality beats speed).
 
