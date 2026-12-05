@@ -282,3 +282,11 @@ It happens in the teacher's homework, at step 3 of 4 (the mode solve), before an
 - fracture-modes' mode solve can fail outright on valid input (shift-invert at the Laplacian's own zero eigenvalue).
 - Rate in RIFT-Arch v2: 1 in 2,000 shapes (0.05%).
 - Worth stating in the report as a limit of the teacher. Any later run (for example damaged shapes for RQ3) should expect occasional failures of this kind and record them, not stop on them. The generator already does that.
+
+## Recovery of the original wall #1144 (5 Dec)
+
+The initial bulk run excluded #1144 after the unshifted Laplacian factorisation failed with a zero pivot. The existing solver wrapper now retries that specific error at a shift of `-1e-8`. The eigenproblem, original wall mesh, and v2 label settings are preserved. The `.json` and `.npz` metadata record `mode_solver_fallback_shift` when the retry is used.
+
+The original wall produced 50 labelled hits at six strengths on 256 cells, with 685 links. The labels passed the cell-fragment/link consistency check, had 97.90% mean purity, and had 48 distinct outcomes at 6% strength. Control walls #4 and #8 produced byte-identical `.npz` files compared with their bulk samples. The initial failure remains part of the run history.
+
+To reproduce the recovery, activate `rift-teacher` in Command Prompt and run `python scripts\make_dataset.py --ids 1144 --workers 1 --retry-failed`. Use the original `01144.obj` and its unchanged shape manifest. The recovered sample makes the target set 2,000 IDs once the other laptop's successful samples are merged.
