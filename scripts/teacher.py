@@ -47,24 +47,38 @@ def fix_mode_solver_start():
     a symmetric wall, the answer then depends on how many shapes were built before
     this one: the same tets gave 476 pieces in one build and 475 in the next. A fixed
     start makes every build of the same tets identical. Only the starting guess
-    changes, not the method. Their code is not copied or edited: we replace the
-    eigsh name inside their module at runtime.
+    changes in the usual solve. If factorising the unshifted Laplacian fails
+    with a zero pivot, retry the same eigenproblem with a small negative shift.
+    Their code is not edited: we replace eigsh in their module at runtime.
     """
     module = sys.modules.get("fracture_utility.compute_fracture_modes")
     if module is None or not hasattr(module, "eigsh"):
         print("Warning: fracture-modes' mode solver not found; starting vector not fixed.")
         return
     if getattr(module.eigsh, "rift_fixed_start", False):
-        return  # already patched in this process
+        return module.eigsh  # already patched in this process
     original = module.eigsh
 
     def eigsh_fixed_start(A, *args, **kwargs):
         if kwargs.get("v0") is None:
             kwargs["v0"] = np.random.default_rng(0).standard_normal(A.shape[0])
-        return original(A, *args, **kwargs)
+        eigsh_fixed_start.fallback_shift = None
+        try:
+            return original(A, *args, **kwargs)
+        except RuntimeError as error:
+            if kwargs.get("sigma") != 0 or str(error) != "Factor is exactly singular":
+                raise
+            # The Laplacian has a constant null mode. A nearby shift keeps
+            # that mode in the target set while avoiding a singular factor.
+            kwargs["sigma"] = -1e-8
+            result = original(A, *args, **kwargs)
+            eigsh_fixed_start.fallback_shift = kwargs["sigma"]
+            return result
 
     eigsh_fixed_start.rift_fixed_start = True
+    eigsh_fixed_start.fallback_shift = None
     module.eigsh = eigsh_fixed_start
+    return eigsh_fixed_start
 
 
 def build_teacher(v_fine, f_fine, cage, d, modes, grid_size=256, minratio=1.5,
@@ -86,7 +100,7 @@ def build_teacher(v_fine, f_fine, cage, d, modes, grid_size=256, minratio=1.5,
     import tetgen
     from gpytoolbox.copyleft import lazy_cage
     import fracture_utility as fracture
-    fix_mode_solver_start()
+    mode_solver = fix_mode_solver_start()
 
     try:  # live progress when the script runs inside ui.Run; silent otherwise
         from ui import substep
@@ -120,7 +134,8 @@ def build_teacher(v_fine, f_fine, cage, d, modes, grid_size=256, minratio=1.5,
     timings["precompute_s"] = time.perf_counter() - t
 
     return {"fm": fm, "nodes": nodes, "elements": elements, "cage_v": cage_v,
-            "cage_f": cage_f, "d": d, "timings": timings}
+            "cage_f": cage_f, "d": d, "timings": timings,
+            "mode_solver_fallback_shift": getattr(mode_solver, "fallback_shift", None)}
 
 
 def tet_volumes_and_centroids(nodes, elements):
