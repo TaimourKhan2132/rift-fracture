@@ -172,7 +172,7 @@ The v2 samples themselves: 4 of 4 made, purity 98.7–99.5%, peak memory 0.6–0
 
 ## Bulk generation of dataset v2 (29 Nov – 1 Dec)
 
-**Result:** all 2,000 shapes were run through the teacher, and **1,999 samples were made**. One shape, #1144, fails in fracture-modes on every run and is excluded (see "Shape #1144" below).
+**Result after the final resume on 5 Dec:** all 2,000 shapes ran through the teacher, and **1,999 samples** succeeded with the original solve. The original solve consistently failed on #1144. [The recovery below](#recovery-of-the-original-wall-1144-5-dec) produced the final sample.
 
 | Laptop | Shape IDs | Workers | Made | Failed |
 |---|---|---|---|---|
@@ -230,7 +230,7 @@ The first 15 shapes (29 Nov evening, 63.7 s each) were a short start before the 
 - In the long overnight run, 4 workers averaged 44.5 s a shape. That is faster than the 54 s here, because a 4-shape test includes the start, and the end where fewer than 4 shapes are left. Against one at a time (123 s) that is about **2.8×** the shapes per hour; against the 2-worker pilot (87 s) about **2×**.
 - The worker count changes only the speed, never the labels.
 
-### Shape #1144: why it fails
+### Shape #1144: why the original solve failed
 
 **The shape:** a wall with 2 windows (`data/rift-arch/shapes/01144.obj`).
 - 4.115 × 3.510 × 0.198 m, 17,844 triangles.
@@ -272,11 +272,11 @@ It happens in the teacher's homework, at step 3 of 4 (the mode solve), before an
 - The failure is reproduced outside our pipeline with one call, `splu(-igl.cotmatrix(nodes, tets))`. So it is not caused by our code, the mass push (D5) or the strength rule (D3), which all come later.
 - #1144 is the thinnest of the three walls: 0.048 of its longest side, just above the generator's minimum of 0.045. A thin shape gives a cage only a few tets thick, which may make an exact zero pivot more likely. With one failure in 2,000 shapes this cannot be tested, so it stays a guess.
 
-**Why it is not fixed:**
+**Why the initial run excluded it:**
 - Possible fixes are a small non-zero shift (`sigma = -1e-8`), adding a tiny multiple of `M` to `Q`, or a slightly different cage for this shape.
 - Each would change fracture-modes' computation or the teacher settings for one sample only, while 1,999 samples use the code as it stands. That breaks the dataset rule that every sample is made the same way. Redrawing the shape (a new attempt number) would also make ID 1144 a different shape than in both laptops' `shapes.jsonl`.
-- **Decision:** #1144 is excluded. The dataset has 1,999 samples: 499 walls instead of 500.
-- Its failure record stays in `samples_v2/01144.json` (`status: failed`, `retry: false`, with the traceback), so the generator keeps skipping it and anyone can see why it is missing.
+- **Initial decision:** #1144 was excluded, leaving 1,999 samples including 499 walls.
+- The original `01144.json` failure record is archived with the laptop transfer. The active dataset now contains the recovered pair.
 
 **Lesson:**
 - fracture-modes' mode solve can fail outright on valid input (shift-invert at the Laplacian's own zero eigenvalue).
@@ -289,4 +289,17 @@ The initial bulk run excluded #1144 after the unshifted Laplacian factorisation 
 
 The original wall produced 50 labelled hits at six strengths on 256 cells, with 685 links. The labels passed the cell-fragment/link consistency check, had 97.90% mean purity, and had 48 distinct outcomes at 6% strength. Control walls #4 and #8 produced byte-identical `.npz` files compared with their bulk samples. The initial failure remains part of the run history.
 
-To reproduce the recovery, activate `rift-teacher` in Command Prompt and run `python scripts\make_dataset.py --ids 1144 --workers 1 --retry-failed`. Use the original `01144.obj` and its unchanged shape manifest. The recovered sample makes the target set 2,000 IDs once the other laptop's successful samples are merged.
+After the transfer, all 2,000 IDs and both files for each sample passed verification against the shape manifest, v2 settings, and saved checksums.
+
+To rebuild the wall and its labels in a fresh output directory, follow the [Windows setup](setup-windows.md) and run these commands from the repo root in Command Prompt.
+
+```bat
+call "%USERPROFILE%\miniforge3\Scripts\activate.bat" rift-teacher
+python scripts\check_env.py
+python scripts\make_shapes.py --ids 1144 --data-dir outputs\reproduce-1144\input --out-dir outputs\reproduce-1144\shapes --no-pictures
+python scripts\make_dataset.py --ids 1144 --workers 1 --data-dir outputs\reproduce-1144\input --out-dir outputs\reproduce-1144\labels --no-pictures
+certutil -hashfile outputs\reproduce-1144\input\shapes\01144.obj MD5
+certutil -hashfile outputs\reproduce-1144\input\samples_v2\01144.npz MD5
+```
+
+Expected MD5 checksums with the pinned Windows environment are `52d24f9284bb267b6cb68ef269b597d1` for the OBJ and `0e59509f7b5af1afc9a1b11d328e2c8a` for the NPZ. The label record should report `status: ok` and `mode_solver_fallback_shift: -1e-8`.
