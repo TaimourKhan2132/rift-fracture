@@ -336,6 +336,10 @@ def make_sample(shape_id, opts):
     samples = Path(opts["samples_dir"])
     path = samples / f"{shape_id:05d}.npz"
     tmp = samples / f"{shape_id:05d}.tmp.npz"
+    metadata = {"id": shape_id, "family": shape["family"], **settings(opts)}
+    fallback_shift = s.T["mode_solver_fallback_shift"]
+    if fallback_shift is not None:
+        metadata["mode_solver_fallback_shift"] = fallback_shift
     np.savez_compressed(
         tmp,
         cell_seed=seeds.astype(np.float32), cell_centroid=s.centroid.astype(np.float32),
@@ -350,7 +354,7 @@ def make_sample(shape_id, opts):
         purity=stats["purity"].astype(np.float32),
         voxel_spacing=np.float64(s.h), voxel_origin=s.grid_lo, cell_grid=cell_grid(s.vox_index, cell),
         to_metres_offset=s.offset, to_metres_scale=np.float64(s.scale),
-        meta=json.dumps({"id": shape_id, "family": shape["family"], **settings(opts)}))
+        meta=json.dumps(metadata))
     tmp.replace(path)
 
     per_level = []
@@ -379,6 +383,8 @@ def make_sample(shape_id, opts):
         "false_break_max": float(stats["false_break"].max()),
         "timings": times, "seconds": round(time.time() - t_start, 1),
         "npz_md5": hashlib.md5(path.read_bytes()).hexdigest()}
+    if fallback_shift is not None:
+        record["mode_solver_fallback_shift"] = fallback_shift
 
     if opts.get("pictures", True):
         t = time.time()
