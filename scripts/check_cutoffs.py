@@ -1,0 +1,47 @@
+"""Validation-only sensitivity to the decision cutoff, using frozen pilot weights."""
+import json
+import math
+from collections import Counter
+
+import torch
+
+import ui
+from train_pilot import OUT, load_model, predict, score_mask
+from rift_model import Shape
+from validate_rules import summarize, validation_ids
+
+CUTOFFS = (.5, .6, .7, .8)
+
+
+def main():
+    torch.set_num_threads(3)
+    baseline = json.loads((OUT / "summary.json").read_text())["results"]
+    models = {name: load_model(name) for name in ("GNN", "MLP")}
+    totals = {(name, p): Counter() for name in models for p in CUTOFFS}
+    with ui.Run("RIFT validation cutoffs", OUT, steps=1) as run:
+        with run.step("Compare the same checkpoints and hits at four cutoffs"):
+            ids = validation_ids()
+            for i in run.track(ids, "Slabs"):
+                graph = Shape(i)
+                for name, model in models.items():
+                    logits = predict(model, graph, False)
+                    for p in CUTOFFS:
+                        totals[name, p].update(score_mask(graph, logits > math.log(p/(1-p))))
+        rows, report = [], []
+        for (name, p), stat in totals.items():
+            result = summarize(stat)
+            if p == .5 and result["counts"] != baseline[name]["counts"]:
+                raise ValueError(f"failed to reproduce {name} at 0.5")
+            result.update(model=name, cutoff=p, mean_fragments=stat["pieces"]/stat["cases"])
+            report.append(result)
+            rows.append([name, str(p)] + [f"{result[k]:.4f}" for k in
+                                         ("f1", "ari", "iou", "count_mae", "mean_fragments")])
+        columns = ["Model", "Cutoff", "F1", "ARI", "IoU", "Count MAE", "Pieces"]
+        run.table("Validation only", columns, rows)
+        run.log_markdown("\n".join("| " + " | ".join(row) + " |"
+                                   for row in [columns, ["---"]*len(columns)] + rows), "cutoffs.md")
+        (OUT / "cutoffs.json").write_text(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
