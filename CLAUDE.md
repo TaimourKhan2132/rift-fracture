@@ -16,7 +16,7 @@ Training labels come from the teacher, **fracture-modes** (Sellán et al., 2022)
 
 **Phase 1: data (from 7 Nov 2026).** The week-1 kill test ended with GO (`docs/kill-test-log.md`). Day 6f is done (D5 accepted 22 Nov). The shape generator (`scripts/make_shapes.py`) and the dataset generator (`scripts/make_dataset.py`) are built (v1). The 20-shape pilot and the strength audit are done (`docs/data-log.md`): the median strength rule fails on shapes that break in big chunks, and the mean rule fixes it (D3 amendment, accepted 22 Nov). Two shapes at once give 1.46 times as many shapes per hour. Dataset v2 (mean rule, mass push) is implemented, with pause, stop, backups and automatic restart (`docs/run-dataset.md`). Dataset v2 was generated on both laptops with four workers each (TKR IDs 0–999, Waleed 1000–1999). The merged dataset has **2,000 samples**, including the original wall #1144 recovered after the teacher's singular mode solve (`docs/data-log.md`).
 
-Do NOT yet build: training code, the Unity integration, or anything for the Breaking Bad dataset. Folders are created when their first real file is needed.
+Phase 2 training is open on a feature branch. Keep v2-family-v1 fixed and use rift-train. Leave Unity integration and Breaking Bad pretraining for later.
 
 Plan B (decided): if fracture-modes does not run natively on Windows by the end of Day 3, use WSL for the teacher environment only.
 
@@ -31,7 +31,7 @@ Plan B (decided): if fracture-modes does not run natively on Windows by the end 
     `~/miniforge3/Scripts/conda.exe run -n rift-teacher --no-capture-output python <script>`
 - Two environments, never mixed:
   - `rift-teacher`: conda, Python 3.9, fracture-modes and its dependencies. Data generation only.
-  - `rift-train`: conda, Python 3.11. Today: torch 2.15.0 (CPU build), onnx 1.23.2, onnxscript 0.7.2, for the Sentis export test. Later: the CUDA build of torch plus PyTorch Geometric, for training.
+  - `rift-train`: conda, Python 3.11. Today: torch 2.15.0 (CPU build), onnx 1.23.2, onnxscript 0.7.2. The dense training pilot uses plain PyTorch.
   - The two stages communicate only through files on disk.
 
 ### rift-teacher install
