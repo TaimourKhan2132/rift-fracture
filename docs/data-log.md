@@ -370,3 +370,89 @@ Use training wall **0**, zero-based hit indices **1 and 16**, strength index **2
 Selection rule on wall 0 at 6% strength: require 4–8% detached volume per hit, at most 0.5 percentage points difference and at least 20 broken links each. Of 55 eligible pairs, minimize intersection over union of broken links and break ties by greatest distance between hit points. This is a deliberately easy diagnostic, unsuitable for estimating generalization.
 
 Give an impact-blind model and a location-aware model the same graph. The blind model must return identical outputs for the two hits in evaluation mode. Check whether the location-aware model can fit both masks and whether swapping hit inputs swaps its predictions. Resolve failures before scaling training. Use only geometry, adjacency, hit coordinates and requested strength as model inputs. Exclude calibrated thresholds and all outcome fields.
+
+## Phase 2 training pilot (19 Dec 2026)
+
+The 40-shape estimates in the proposed Phase 2 plan were useful for spotting class imbalance. Across all 2,000 shapes there are 666–1,331 links per shape. For each strength the break rate below pools all links over all hits. Fragment counts average the stored cell-level counts over 100,000 hits. These are dataset statistics. No model was evaluated on the test families.
+
+| Strength | Broken links | Mean fragments |
+|---:|---:|---:|
+| 2% | 1.22% | 2.14 |
+| 4% | 2.44% | 3.42 |
+| 6% | 3.61% | 4.75 |
+| 8% | 4.73% | 6.11 |
+| 10% | 5.81% | 7.47 |
+| 12% | 6.87% | 8.84 |
+
+### Impact check
+
+The four-layer GNN fitted both wall 0 masks exactly after 381 updates, covering 1,850 link decisions. Swapping only the hit locations swapped the predicted masks. Removing the impact inputs produced identical logits. This verifies that location can affect the prediction. It does not measure transfer or memorization of all 300 cases on the wall. The run took 15 s including file verification. The pilot below starts from fresh weights.
+
+### Pilot design
+
+Kept the v2-family-v1 split. A seen-family test would require reserving shapes before training in a separately versioned experiment. All 1,200 training shapes already participate here. Slabs are for validation. Arches and beams stay sealed.
+
+The loader uses cell centroids, volume, adjacency, link area, hit point and requested strength. It excludes hit normals, teacher thresholds, measured damage and outcome fields from inputs. The edge classifier uses sums and absolute differences so endpoint order cannot change its prediction.
+
+| Model | Impact input | Neighbor aggregation |
+|---|---|---|
+| Per-link multilayer perceptron (MLP) | Location and strength | None |
+| Impact-blind graph model (B3) | Neither | Four rounds |
+| Graph neural network (GNN) | Location and strength | Four rounds |
+
+Each round uses a dense row-normalized adjacency matrix to average neighboring features. All three models use the same cases, seed 2026, AdamW, learning rate 0.002, positive weight 5 in binary cross-entropy, and a fixed 0.5 probability cutoff. These pilot settings are provisional. The models use three CPU threads. Each pass visits every training shape once with a different sampled hit for each of six strengths. Three passes cover 21,600 distinct cases per model, 6% of the training pool. Each pass saves a checkpoint. No validation examples enter the optimizer.
+
+### Reproduce from the repo root
+
+```bat
+conda activate rift-train
+python -m unittest discover -s scripts -v
+python scripts/audit_v2.py
+python scripts/check_impact.py
+python scripts/train_pilot.py
+python scripts/check_cutoffs.py
+```
+
+The pilot writes checkpoints, training history and validation results under `outputs/phase2_pilot/`. To score the saved third-pass checkpoints again, run `python scripts/train_pilot.py --evaluate`. Re-running training overwrites local pilot checkpoints. The 13 tests cover the split, graph reconstruction, metric behavior, endpoint symmetry, cell renumbering, hidden impacts and sampling.
+
+### Training and validation
+
+The table tracks weighted loss and pooled F1 on raw link decisions made during optimization. The weights change within each pass and the sampled cases change between passes. Use the frozen validation results below for model comparisons.
+
+| Pass | MLP loss | MLP F1 | Blind loss | Blind F1 | GNN loss | GNN F1 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 0.2297 | 0.5066 | 0.5658 | 0.0020 | 0.2290 | 0.5076 |
+| 2 | 0.2124 | 0.5251 | 0.5581 | 0.0000 | 0.2096 | 0.5285 |
+| 3 | 0.2063 | 0.5366 | 0.5570 | 0.0000 | 0.2030 | 0.5420 |
+
+Training all three models took 87 s. Reloading the three final checkpoints and evaluating all 90,000 validation cases took 68 s. The full script took 156 s with verification. This is offline batch work. It gives no Unity latency estimate.
+
+Raw F1 compares the network's individual link decisions to the teacher labels. A predicted cut can leave its endpoints connected through another path. Final F1 compares the boundaries of the actual connected fragments, matching the baseline convention.
+
+| Model | Raw F1 | Final F1 | ARI | Detached-volume IoU | Count MAE |
+|---|---:|---:|---:|---:|---:|
+| Radius B2 | — | 0.4831 | 0.6353 | 0.5466 | 5.2907 |
+| Blind B3 | 0.0000 | 0.0000 | 0.0677 | 0.0677 | 6.9199 |
+| MLP | 0.6085 | 0.6221 | 0.6230 | 0.5304 | 14.5761 |
+| GNN | 0.6050 | 0.6228 | 0.6216 | 0.5297 | 14.3168 |
+
+At 0.5 the GNN found 4,068,238 correct final breaks and introduced 4,203,018 false breaks. The blind baseline produced no final breaks at this operating point. Treat that collapse as a limitation of this run. It cannot establish that every impact-blind approach fails.
+
+The per-link MLP has 4,433 parameters and the GNN has 9,137. Their final F1 gap was below 0.001. The simpler model had slightly higher ARI and IoU. A single seed and one validation family give insufficient evidence that message passing adds value here.
+
+### Cutoff sensitivity
+
+After inspecting the false breaks, we compared four cutoffs on the same validation slabs with frozen weights. The 101 s run reproduced the 0.5 confusion counts exactly. These are exploratory validation results. The teacher averaged 7.92 pieces per case.
+
+| Model | Cutoff | Final F1 | ARI | IoU | Count MAE | Mean pieces |
+|---|---:|---:|---:|---:|---:|---:|
+| GNN | 0.5 | 0.6228 | 0.6216 | 0.5297 | 14.3168 | 22.1603 |
+| GNN | 0.6 | 0.6422 | 0.6235 | 0.5289 | 10.2857 | 17.9265 |
+| GNN | 0.7 | 0.6364 | 0.5958 | 0.5020 | 6.6237 | 13.5129 |
+| GNN | 0.8 | 0.5267 | 0.4487 | 0.3757 | 3.9142 | 7.2266 |
+| MLP | 0.5 | 0.6221 | 0.6230 | 0.5304 | 14.5761 | 22.4399 |
+| MLP | 0.6 | 0.6425 | 0.6265 | 0.5307 | 10.4953 | 18.1934 |
+| MLP | 0.7 | 0.6405 | 0.5998 | 0.5045 | 6.8426 | 13.8761 |
+| MLP | 0.8 | 0.5496 | 0.4554 | 0.3823 | 4.3453 | 8.1130 |
+
+Both models reached their highest observed F1 at 0.6. Both still produced more than twice the reference fragment count. Raising the cutoff to 0.8 brought average counts closer but reduced spatial overlap and partition agreement. The radius rule retained the best ARI and IoU. Next, compare positive weights 1, 2 and 5 on matched cases with the same cutoff grid, and check whether reducing the penalty on missed breaks improves fragment count without losing partition quality. Keep test scores sealed.
