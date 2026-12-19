@@ -25,11 +25,14 @@ def pilot_dir(device):
 
 
 def experiment_args(parser):
-    parser.add_argument("--pos-weight", type=int, choices=(1, 2, 5), default=5)
+    parser.add_argument("--pos-weight", type=int, choices=(1, 2, 5))
     parser.add_argument("--smoke", action="store_true", help="short check using eight shapes per split")
     args = training_args(parser)
     out = pilot_dir(args.device)
-    if args.pos_weight != 5:
+    if args.pos_weight is None:
+        # Older CMD loops set POS_WEIGHT and pilot_dir before calling main().
+        args.pos_weight = POS_WEIGHT
+    elif args.pos_weight != 5:
         out = out.with_name(f"weight_{args.pos_weight}_{args.device}")
     if args.smoke:
         out = out.with_name(out.name + "_smoke")
@@ -166,7 +169,9 @@ def main():
         if not out.is_dir():
             parser.error(f"No checkpoints in {out}")
     else:
-        out.mkdir(parents=True, exist_ok=args.smoke or args.pos_weight == 5)
+        if not args.smoke and args.pos_weight != 5 and out.is_dir() and any(out.iterdir()):
+            parser.error(f"Refusing to overwrite {out}")
+        out.mkdir(parents=True, exist_ok=True)
     print(f"Output: {out}")
     with ui.Run("RIFT Phase 2 pilot", out, steps=2 if args.evaluate else 3) as run:
         live = LiveProgress(run, EPOCHS) if args.live else None
