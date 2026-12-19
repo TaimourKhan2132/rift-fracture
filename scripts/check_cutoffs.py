@@ -1,28 +1,28 @@
 """Validation-only sensitivity to the decision cutoff, using frozen pilot weights."""
+import argparse
 import json
 import math
 from collections import Counter
 
-import torch
-
 import ui
-from train_pilot import OUT, load_model, predict, score_mask
-from rift_model import Shape
+from train_pilot import pilot_dir, load_model, predict, score_mask
+from rift_model import Shape, training_args
 from validate_rules import summarize, validation_ids
 
 CUTOFFS = (.5, .6, .7, .8)
 
 
 def main():
-    torch.set_num_threads(3)
-    baseline = json.loads((OUT / "summary.json").read_text())["results"]
-    models = {name: load_model(name) for name in ("GNN", "MLP")}
+    args = training_args(argparse.ArgumentParser(description=__doc__))
+    out = pilot_dir(args.device)
+    baseline = json.loads((out / "summary.json").read_text())["results"]
+    models = {name: load_model(name, args.device) for name in ("GNN", "MLP")}
     totals = {(name, p): Counter() for name in models for p in CUTOFFS}
-    with ui.Run("RIFT validation cutoffs", OUT, steps=1) as run:
+    with ui.Run("RIFT validation cutoffs", out, steps=1) as run:
         with run.step("Compare the same checkpoints and hits at four cutoffs"):
             ids = validation_ids()
             for i in run.track(ids, "Slabs"):
-                graph = Shape(i)
+                graph = Shape(i, args.device)
                 for name, model in models.items():
                     logits = predict(model, graph, False)
                     for p in CUTOFFS:
@@ -40,7 +40,7 @@ def main():
         run.table("Validation only", columns, rows)
         run.log_markdown("\n".join("| " + " | ".join(row) + " |"
                                    for row in [columns, ["---"]*len(columns)] + rows), "cutoffs.md")
-        (OUT / "cutoffs.json").write_text(json.dumps(report, indent=2))
+        (out / "cutoffs.json").write_text(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
