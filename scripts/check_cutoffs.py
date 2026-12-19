@@ -5,22 +5,26 @@ import math
 from collections import Counter
 
 import ui
-from train_pilot import pilot_dir, load_model, predict, score_mask
-from rift_model import Shape, training_args
+from train_pilot import experiment_args, load_model, predict, score_mask
+from rift_model import Shape
 from validate_rules import summarize, validation_ids
 
 CUTOFFS = (.5, .6, .7, .8)
 
 
 def main():
-    args = training_args(argparse.ArgumentParser(description=__doc__))
-    out = pilot_dir(args.device)
-    baseline = json.loads((out / "summary.json").read_text())["results"]
-    models = {name: load_model(name, args.device) for name in ("GNN", "MLP")}
+    args, out = experiment_args(argparse.ArgumentParser(description=__doc__))
+    summary = json.loads((out / "summary.json").read_text())
+    if summary["pos_weight"] != args.pos_weight or summary.get("smoke", False) != args.smoke:
+        raise ValueError("Training run does not match the selected experiment")
+    baseline = summary["results"]
+    models = {name: load_model(name, args.device, out) for name in ("GNN", "MLP")}
     totals = {(name, p): Counter() for name in models for p in CUTOFFS}
     with ui.Run("RIFT validation cutoffs", out, steps=1) as run:
         with run.step("Compare the same checkpoints and hits at four cutoffs"):
             ids = validation_ids()
+            if args.smoke:
+                ids = ids[:8]
             for i in run.track(ids, "Slabs"):
                 graph = Shape(i, args.device)
                 for name, model in models.items():
