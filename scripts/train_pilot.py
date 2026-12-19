@@ -24,6 +24,18 @@ def pilot_dir(device):
     return ROOT / "outputs" / ("phase2_pilot_cuda" if device == "cuda" else "phase2_pilot")
 
 
+def experiment_args(parser):
+    parser.add_argument("--pos-weight", type=int, choices=(1, 2, 5), default=5)
+    parser.add_argument("--smoke", action="store_true", help="short check using eight shapes per split")
+    args = training_args(parser)
+    out = pilot_dir(args.device)
+    if args.pos_weight != 5:
+        out = out.with_name(f"weight_{args.pos_weight}_{args.device}")
+    if args.smoke:
+        out = out.with_name(out.name + "_smoke")
+    return args, out
+
+
 def schedule(ids):
     """One different hit per strength per epoch, shared across models."""
     rng = np.random.default_rng(SEED)
@@ -55,13 +67,13 @@ def validation_rows(totals):
     return rows
 
 
-def train(run, ids, device, out, live=None):
+def train(run, ids, device, out, live=None, pos_weight=POS_WEIGHT):
     models = {}
     for name, depth in DEPTH.items():
         torch.manual_seed(SEED)
         models[name] = LinkModel(depth).to(device)
     opts = {k: torch.optim.AdamW(m.parameters(), lr=LR) for k, m in models.items()}
-    weight = torch.tensor(POS_WEIGHT, device=device)
+    weight = torch.tensor(float(pos_weight), device=device)
     history = []
     for epoch, batches in enumerate(schedule(ids), 1):
         totals = {name: Counter() for name in models}
@@ -145,15 +157,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evaluate", action="store_true", help="reload epoch 3 without retraining")
     parser.add_argument("--live", action="store_true", help="show live metrics and ETA")
-    parser.add_argument("--smoke", action="store_true", help="short launcher check in a separate folder")
-    args = training_args(parser)
+    args, out = experiment_args(parser)
     if args.live:
         ui.HAVE_RICH = False  # only one terminal renderer should move the cursor
-    out = pilot_dir(args.device)
     if args.smoke:
-        out = out.with_name(out.name + "_smoke")
         print("Short launcher check only. These scores are not pilot results.")
-    out.mkdir(parents=True, exist_ok=True)
+    if args.evaluate:
+        if not out.is_dir():
+            parser.error(f"No checkpoints in {out}")
+    else:
+        out.mkdir(parents=True, exist_ok=args.smoke or args.pos_weight == 5)
     print(f"Output: {out}")
     with ui.Run("RIFT Phase 2 pilot", out, steps=2 if args.evaluate else 3) as run:
         live = LiveProgress(run, EPOCHS) if args.live else None
@@ -163,11 +176,11 @@ def main():
                 ids = {key: group[:8] for key, group in ids.items()}
         if not args.evaluate:
             with run.step("Train on identical shape and hit schedules"):
-                train(run, ids["train"], args.device, out, live)
+                train(run, ids["train"], args.device, out, live, args.pos_weight)
         with run.step("Reload saved models and evaluate validation"):
             results = validate(run, ids["validation"], args.device, out, live)
         summary = dict(device=args.device, torch_version=str(torch.__version__),
-                       seed=SEED, epochs=EPOCHS, pos_weight=POS_WEIGHT, lr=LR,
+                       seed=SEED, epochs=EPOCHS, pos_weight=args.pos_weight, lr=LR,
                        split="v2-family-v1", fingerprint=FINGERPRINT, threshold=.5,
                        train_cases=len(ids["train"])*6*EPOCHS, validation_cases=len(ids["validation"])*300,
                        smoke=args.smoke, results=results)
