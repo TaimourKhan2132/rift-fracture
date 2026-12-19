@@ -72,13 +72,16 @@ def load_model(name):
 
 
 @torch.inference_mode()
-def evaluate_shape(model, g, blind):
+def predict(model, g, blind):
     # Blind features are constant for the entire graph.
     rows = torch.arange(1 if blind else len(g.target))
     logits = torch.cat([model(*g.inputs(part, blind)) for part in rows.split(24)])
     if not torch.isfinite(logits).all():
         raise FloatingPointError("nonfinite validation logits")
-    mask = (logits > 0).numpy()
+    return logits.numpy()
+
+
+def score_mask(g, mask):
     links = g.links.numpy()
     volume = g.volume.numpy().astype(float)
     pred = fragments(links, mask, volume)
@@ -88,10 +91,15 @@ def evaluate_shape(model, g, blind):
     # A cut with an alternate path may leave its endpoints in the same
     # fragment. Report raw decisions separately from final partition scores.
     totals = Counter(cases=len(truth), raw_tp=int((mask & truth).sum()),
-                     raw_predicted=int(mask.sum()), raw_actual=int(truth.sum()))
+                     raw_predicted=int(mask.sum()), raw_actual=int(truth.sum()),
+                     pieces=int((pred.max(axis=1)+1).sum()))
     metrics = scores(g.truth, pred, links, volume)
     totals.update({key: stat.sum().item() for key, stat in metrics.items()})
     return totals
+
+
+def evaluate_shape(model, g, blind):
+    return score_mask(g, predict(model, g, blind) > 0)
 
 
 def validate(run, ids):
