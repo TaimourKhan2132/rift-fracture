@@ -1,4 +1,4 @@
-"""CPU tests for the Phase 2 pilot. No release files required."""
+"""Phase 2 pilot tests, including optional CUDA parity. No release files required."""
 import unittest
 from unittest.mock import patch
 
@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from rift_model import Shape, LinkModel
-from train_pilot import schedule, evaluate_shape
+from train_pilot import schedule, evaluate_shape, pilot_dir, predict
 from validate_rules import verified_ids
 
 
@@ -34,6 +34,26 @@ class TrainingTests(unittest.TestCase):
             load.return_value.__enter__.return_value = self.data
             self.g = Shape(0)
         self.rows = torch.tensor([8, 98])
+
+    def test_device_outputs_stay_separate(self):
+        self.assertEqual(pilot_dir("cpu").name, "phase2_pilot")
+        self.assertNotEqual(pilot_dir("cuda"), pilot_dir("cpu"))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    def test_cuda_matches_cpu_and_backpropagates(self):
+        with patch("rift_model.np.load") as load:
+            load.return_value.__enter__.return_value = self.data
+            gpu = Shape(0, "cuda")
+        model = LinkModel().to("cuda")
+        model.load_state_dict(self.model.state_dict())
+        expected = predict(self.model, self.g, False)
+        actual = predict(model, gpu, False)
+        np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
+        inputs = gpu.inputs(self.rows)
+        self.assertTrue(all(x.is_cuda for x in inputs))
+        model(*inputs).mean().backward()
+        self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all()
+                            for p in model.parameters()))
 
     def test_index_and_no_outcome_input(self):
         inputs = self.g.inputs(self.rows)
