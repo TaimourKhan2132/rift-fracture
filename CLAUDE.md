@@ -6,11 +6,13 @@ Claude Code reads this file at the start of every session. Follow it.
 
 RIFT: Real-Time Inference of Fracture Topology. Final Year Project at UMT, Lahore.
 
-A graph neural network predicts how a game object breaks on impact. The object is pre-cut into Voronoi cells. Each cell is a node; touching cells are linked. Given the impact point and direction, the network classifies each link as hold or break. Connected cells form fragments.
+A graph neural network predicts how a game object breaks on impact. The object is pre-cut into Voronoi cells. Each cell is a node; touching cells are linked. Given the impact point and strength, the network classifies each link as hold or break. Connected cells form fragments.
 
 Training labels come from the teacher, **fracture-modes** (Sellán et al., 2022), which is slow and runs offline only.
 
 ## Current phase
+
+**19 Dec 2026.** The merged v2 audit and first validation runs of B1 and B2 are complete. See [the data log](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026) for the family split, controls, and next model check. Test scores for arches and beams remain sealed.
 
 **Phase 1: data (from 7 Nov 2026).** The week-1 kill test ended with GO (`docs/kill-test-log.md`). Day 6f is done (D5 accepted 22 Nov). The shape generator (`scripts/make_shapes.py`) and the dataset generator (`scripts/make_dataset.py`) are built (v1). The 20-shape pilot and the strength audit are done (`docs/data-log.md`): the median strength rule fails on shapes that break in big chunks, and the mean rule fixes it (D3 amendment, accepted 22 Nov). Two shapes at once give 1.46 times as many shapes per hour. Dataset v2 (mean rule, mass push) is implemented, with pause, stop, backups and automatic restart (`docs/run-dataset.md`). Dataset v2 was generated on both laptops with four workers each (TKR IDs 0–999, Waleed 1000–1999). The merged dataset has **2,000 samples**, including the original wall #1144 recovered after the teacher's singular mode solve (`docs/data-log.md`).
 

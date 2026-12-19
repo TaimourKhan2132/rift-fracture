@@ -303,3 +303,70 @@ certutil -hashfile outputs\reproduce-1144\input\samples_v2\01144.npz MD5
 ```
 
 Expected MD5 checksums with the pinned Windows environment are `52d24f9284bb267b6cb68ef269b597d1` for the OBJ and `0e59509f7b5af1afc9a1b11d328e2c8a` for the NPZ. The label record should report `status: ok` and `mode_solver_fallback_shift: -1e-8`.
+
+## V2 audit and validation baselines (19 Dec 2026)
+
+### Release check
+
+All 2,000 IDs passed, including #1144. The audit checked unique mesh checksums, OBJ and NPZ bytes against their records, v2 settings in both metadata copies, graph inputs and label dimensions, connected fragments, detached volumes and distinct break patterns. All 600,000 hit-strength cases reconstructed from the holding links. Each shape had six strictly decreasing thresholds. These tests check internal consistency. They do not establish physical realism or exclude geometrically similar shapes with different mesh bytes.
+
+Only 25,381,424 of 617,113,200 link labels were breaks (4.11%). Of the 600,000 cases, 111,204 were intact. Eight of 12,000 shape-strength combinations gave the same intact result for all 50 hits. These were IDs 78, 106, 326, 498, 613, 969 and 1755 at 2%, plus 78 at 4%. All had variety at higher strengths. Keep them in the dataset.
+
+The teacher environment passed 20/20 checks with fracture-modes at bdf5051. The training environment has NumPy 2.4.6 and PyTorch 2.15.0+cpu. CUDA was unavailable to PyTorch.
+
+### Family split v1
+
+The proposal requires whole-family holdout. The following assignment was chosen before scoring. It keeps the pillar variants together and reserves both curved openings and long narrow beams for transfer tests.
+
+| Partition | Families | Shapes | Hit-strength cases |
+|---|---|---:|---:|
+| Train | Wall, L-corner, square pillar, round pillar | 1,200 | 360,000 |
+| Validation | Slab | 300 | 90,000 |
+| Test | Arch, beam | 500 | 150,000 |
+
+Each shape carries its full set of 50 hit points and six strengths. Any future damaged variants must inherit the parent partition. Only arches and beams qualify as unseen families for a demo with this split. Release integrity checks cover every partition. No test predictions or scores were computed.
+
+The script generates the sorted ID lists in `data/rift-arch/splits/v2-family-v1.json` and refuses to overwrite a different split. The release fingerprint is SHA-256 over the ordered ID, family and two recorded checksums per shape. The expected value is `8e98cc2cca90be1437304ad150df48582df9669a442484205a4fc5335a9c43c8`.
+
+### Validation results
+
+The following are initial implementations of the proposed rules. Their parameters were fixed before the five-slab pilot. Neither rule reads the teacher's calibrated thresholds or measured damage.
+
+- **B1** uses six fixed groups. Start at cell zero, repeatedly choose the centroid farthest from its nearest seed, then assign every cell to its nearest seed.
+- **B2** sorts centroids by distance from the hit. Choose the prefix whose cumulative volume fraction comes closest to the requested strength. Its last centroid defines the radius. Split the affected region into an inner half-radius and an outer shell. An empty prefix leaves the shape intact.
+- Both rules split disconnected islands into separate fragments. The largest fragment by volume is the main body. The wrong-hit control rotates B2 predictions by one hit within each shape at exactly the same strength.
+
+| Method | Adjusted Rand index | Break-link F1 | Detached-volume IoU | Fragment-count MAE | Link accuracy |
+|---|---:|---:|---:|---:|---:|
+| Always hold | 0.0677 | 0.0000 | 0.0677 | 6.9199 | 94.05% |
+| Fixed groups (B1) | 0.0146 | 0.0886 | 0.0693 | **4.2265** | 82.38% |
+| Radius (B2) | **0.6353** | **0.4831** | **0.5466** | 5.2907 | 94.28% |
+| B2 with the wrong hit | 0.0021 | 0.0665 | 0.0429 | 5.3103 | 89.67% |
+
+F1 pools true positives, false positives and false negatives over links. Accuracy also pools links. The other scores average over cases. Adjusted Rand index compares cell partitions regardless of fragment names. Detached-volume intersection over union weights cells by volume and scores two empty sets as 1. Mean absolute error (MAE) in fragment count is lower when better.
+
+On slabs, moving the hit reduced F1 by 0.4166. B2 recovered more of the correct fracture boundaries than B1 but missed the fragment count by more. The 90,000 cases share 300 shapes. Use shapes as resampling units for future uncertainty estimates. One validation family cannot establish transfer.
+
+### Reproduction
+
+Run from the repository root in Miniforge Prompt with the merged dataset present.
+
+```bat
+conda activate rift-teacher
+python scripts/check_env.py
+conda activate rift-train
+python -m unittest discover -s scripts -v
+python scripts/audit_v2.py
+python scripts/validate_rules.py --pilot
+python scripts/validate_rules.py
+```
+
+Eight tests passed. The full reconstruction audit took 53 s. The five-slab pilot took about 1 s (B2 F1 0.5113, wrong-hit F1 0.0669). The two full validation loops took 18 and 19 s and produced byte-identical `outputs/rules_validation/summary.json`. These are batch evaluation times including scoring. Unity impact latency is still unmeasured for the proposed model.
+
+### First model check
+
+Use training wall **0**, zero-based hit indices **1 and 16**, strength index **2** (6%). They detached 6.52% and 6.09% of the volume and broke 63 and 57 links with **zero shared breaks**. A model ignoring hit location cannot give the correct answer to both.
+
+Selection rule on wall 0 at 6% strength: require 4–8% detached volume per hit, at most 0.5 percentage points difference and at least 20 broken links each. Of 55 eligible pairs, minimize intersection over union of broken links and break ties by greatest distance between hit points. This is a deliberately easy diagnostic, unsuitable for estimating generalization.
+
+Give an impact-blind model and a location-aware model the same graph. The blind model must return identical outputs for the two hits in evaluation mode. Check whether the location-aware model can fit both masks and whether swapping hit inputs swaps its predictions. Resolve failures before scaling training. Use only geometry, adjacency, hit coordinates and requested strength as model inputs. Exclude calibrated thresholds and all outcome fields.
