@@ -1,4 +1,5 @@
 """Phase 2 pilot tests, including optional CUDA parity. No release files required."""
+import argparse
 import unittest
 from unittest.mock import patch
 
@@ -6,7 +7,7 @@ import numpy as np
 import torch
 
 from rift_model import Shape, LinkModel
-from train_pilot import schedule, evaluate_shape, pilot_dir, predict
+from train_pilot import schedule, evaluate_shape, experiment_args, pilot_dir, predict
 from validate_rules import verified_ids
 
 
@@ -38,6 +39,19 @@ class TrainingTests(unittest.TestCase):
     def test_device_outputs_stay_separate(self):
         self.assertEqual(pilot_dir("cpu").name, "phase2_pilot")
         self.assertNotEqual(pilot_dir("cuda"), pilot_dir("cpu"))
+
+    def test_weight_and_output_stay_paired(self):
+        for weight in (1, 2):
+            with patch("sys.argv", ["train_pilot", "--pos-weight", str(weight), "--smoke"]):
+                args, out = experiment_args(argparse.ArgumentParser())
+                self.assertEqual(args.pos_weight, weight)
+                self.assertEqual(out.name, f"weight_{weight}_cpu_smoke")
+            folder = pilot_dir("cpu").with_name(f"weight_{weight}_cpu")
+            with patch("train_pilot.POS_WEIGHT", float(weight)), \
+                    patch("train_pilot.pilot_dir", return_value=folder), patch("sys.argv", ["-c"]):
+                args, out = experiment_args(argparse.ArgumentParser())
+                self.assertEqual(args.pos_weight, weight)
+                self.assertEqual(out, folder)
 
     @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
     def test_cuda_matches_cpu_and_backpropagates(self):
