@@ -28,7 +28,15 @@ exit /b 0
 set "out=outputs\weight_%1_cuda%suffix%"
 echo.
 echo RIFT GPU pilot - positive weight %1
+if exist "%out%\summary.json" (
+    "%PY%" -c "import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if s['pos_weight']==%1 and s['device']=='cuda' and bool(s.get('smoke'))==bool('%mode%') else 1)" "%out%\summary.json"
+    if errorlevel 1 (
+        echo Settings do not match %out%. Leaving existing files untouched.
+        exit /b 1
+    )
+)
 if exist "%out%\cutoffs.json" (
+    if not exist "%out%\summary.json" exit /b 1
     echo Already complete. Reusing %out%\cutoffs.md
     type "%out%\cutoffs.md"
     exit /b 0
