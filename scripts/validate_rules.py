@@ -10,15 +10,16 @@ from fracture_metrics import fragments, scores
 import ui
 
 
-def validation_ids():
+def verified_ids(*partitions):
+    require(set(partitions) <= {"train", "validation"}, "test partition is sealed")
     manifest = json.loads(SPLIT.read_text())
     shapes = [json.loads(line) for line in (DATA / "shapes.jsonl").read_text().splitlines()]
     require(manifest["version"] == "v2-family-v1" and manifest["fingerprint"] == FINGERPRINT and
             manifest["ids"] == split_ids(shapes) and
             manifest["families"] == {k: list(v) for k, v in FAMILIES.items()},
             "unexpected split, run audit_v2.py")
-    ids = manifest["ids"]["validation"]
-    # A split from an earlier run cannot vouch for a replaced validation file.
+    ids = {i for part in partitions for i in manifest["ids"][part]}
+    # Check the bytes for every requested partition before running.
     release = hashlib.sha256()
     for shape in sorted(shapes, key=lambda s: s["id"]):
         i = shape["id"]
@@ -29,7 +30,11 @@ def validation_ids():
             require(hashlib.md5(path.read_bytes()).hexdigest() == digest, f"changed file: {path}")
         release.update(f"{i} {shape['family']} {shape['md5']} {digest}\n".encode())
     require(release.hexdigest() == FINGERPRINT, "changed release, run audit_v2.py")
-    return ids
+    return {part: manifest["ids"][part] for part in partitions}
+
+
+def validation_ids():
+    return verified_ids("validation")["validation"]
 
 
 def fixed_groups(xyz):
