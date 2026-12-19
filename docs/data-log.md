@@ -479,6 +479,19 @@ To repeat the full pilot on CUDA, run
 
 GPU outputs go to `outputs/impact_check_cuda` and `outputs/phase2_pilot_cuda`. Omitting the device flag keeps the original CPU path. A CUDA request fails explicitly if the selected Python cannot use CUDA.
 
+## GPU pilot validation (19 Dec 2026)
+
+The RTX 4050 completed three passes using the live launcher from PR #26. Each model saw 21,600 sampled training cases and all 90,000 validation cases on 300 slabs. The dataset fingerprint, split, seed, case counts, optimizer settings and 0.5 cutoff matched the CPU pilot. No predictions were made on arches or beams. All nine checkpoints and the GPU summary are under `outputs/phase2_pilot_cuda/`.
+
+| Run | Raw link F1 | Final link F1 | ARI | Volume IoU | Count MAE |
+|---|---:|---:|---:|---:|---:|
+| CPU GNN | 0.6050 | 0.6228 | 0.6216 | 0.5297 | 14.3168 |
+| GPU GNN | 0.6089 | 0.6270 | 0.6247 | 0.5324 | 13.8134 |
+| GPU MLP | 0.6083 | 0.6219 | 0.6226 | 0.5300 | 14.5388 |
+| GPU B3 | 0.0000 | 0.0000 | 0.0677 | 0.0677 | 6.9199 |
+
+The GPU run took 116.3 s overall, including 78.8 s for training and 35.5 s for validation. The earlier CPU pilot took 155.9 s overall. PyTorch versions differed and each setting ran once. These times describe the two runs only. The GNN's 0.0051 final F1 lead over the GPU MLP is small, and its count error remains well above the radius rule's 5.29.
+
 ## Full-data GPU runs 1 and 2 (19–20 Dec 2026)
 
 The pilot visited 6% of the training pool. These two runs test whether more data, a wider network and a decaying learning rate change the picture. Both use `scripts/train_full.py` on Waleed's laptop (RTX 4050 Laptop GPU) in a separate conda environment, `rift-train-gpu`: Python 3.11.18, PyTorch 2.15.0+cu132, NumPy 2.4.6. This differs from the `.venv` above (PyTorch 2.11.0+cu128), so reruns there should give close but not identical numbers.
