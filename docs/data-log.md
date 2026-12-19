@@ -456,3 +456,25 @@ After inspecting the false breaks, we compared four cutoffs on the same validati
 | MLP | 0.8 | 0.5496 | 0.4554 | 0.3823 | 4.3453 | 8.1130 |
 
 Both models reached their highest observed F1 at 0.6. Both still produced more than twice the reference fragment count. Raising the cutoff to 0.8 brought average counts closer but reduced spatial overlap and partition agreement. The radius rule retained the best ARI and IoU. Next, compare positive weights 1, 2 and 5 on matched cases with the same cutoff grid, and check whether reducing the penalty on missed breaks improves fragment count without losing partition quality. Keep test scores sealed.
+
+## CUDA setup and smoke check (19 Dec 2026)
+
+The original pilot used the CPU build of PyTorch 2.15.0 in `rift-train`. The separate local `.venv` uses Python 3.12.13, PyTorch 2.11.0+cu128 and NumPy 2.5.2 from locally cached packages. The laptop's NVIDIA driver 621.24 and system toolkit 13.2 were left unchanged. The environment is ignored by Git.
+
+From Windows Command Prompt at the repo root, verify the local GPU environment with
+
+```bat
+.venv\Scripts\python.exe -m unittest discover -s scripts -v
+.venv\Scripts\python.exe scripts\check_impact.py --device cuda
+```
+
+All 15 tests passed, including CPU/GPU prediction parity and finite CUDA gradients. Wall 0 fitted both masks exactly after 399 updates on the RTX 4050 Laptop GPU. Swapping the hits and hiding them both passed their expected checks. The run took 38 s including release verification. A separate two-shape smoke run trained all three models for 36 cases each, reloaded them, scored 600 validation cases and reproduced the 0.5 counts during the cutoff check. These checks establish device functionality only. No GPU speedup or full GPU validation score has been measured.
+
+To repeat the full pilot on CUDA, run
+
+```bat
+.venv\Scripts\python.exe scripts\train_pilot.py --device cuda
+.venv\Scripts\python.exe scripts\check_cutoffs.py --device cuda
+```
+
+GPU outputs go to `outputs/impact_check_cuda` and `outputs/phase2_pilot_cuda`. Omitting the device flag keeps the original CPU path. A CUDA request fails explicitly if the selected Python cannot use CUDA.
