@@ -16,7 +16,7 @@ Training labels come from the teacher, **fracture-modes** (Sellán et al., 2022)
 
 **Phase 1: data (from 7 Nov 2026).** The week-1 kill test ended with GO (`docs/kill-test-log.md`). Day 6f is done (D5 accepted 22 Nov). The shape generator (`scripts/make_shapes.py`) and the dataset generator (`scripts/make_dataset.py`) are built (v1). The 20-shape pilot and the strength audit are done (`docs/data-log.md`): the median strength rule fails on shapes that break in big chunks, and the mean rule fixes it (D3 amendment, accepted 22 Nov). Two shapes at once give 1.46 times as many shapes per hour. Dataset v2 (mean rule, mass push) is implemented, with pause, stop, backups and automatic restart (`docs/run-dataset.md`). Dataset v2 was generated on both laptops with four workers each (TKR IDs 0–999, Waleed 1000–1999). The merged dataset has **2,000 samples**, including the original wall #1144 recovered after the teacher's singular mode solve (`docs/data-log.md`).
 
-Phase 2 training is open on a feature branch. Keep v2-family-v1 fixed and use rift-train. Leave Unity integration and Breaking Bad pretraining for later.
+Phase 2 training is open on a feature branch. Keep v2-family-v1 fixed and use rift-train. The [Phase 2 pilot](docs/data-log.md#phase-2-training-pilot-19-dec-2026) uses the same cases for three models. Leave Unity integration and Breaking Bad pretraining for later.
 
 Plan B (decided): if fracture-modes does not run natively on Windows by the end of Day 3, use WSL for the teacher environment only.
 
@@ -86,7 +86,11 @@ Plan B (decided): if fracture-modes does not run natively on Windows by the end 
 
 ## Scripts
 
-Run from the repo root inside `rift-teacher`. Outputs go to `outputs/` (gitignored).
+Run from the repo root. Use `rift-teacher` for data generation and `rift-train` for the audit, baselines and model. Outputs go to `outputs/` (gitignored).
+
+- `scripts/audit_v2.py` and `scripts/validate_rules.py`: verify the release, create the family split and reproduce the validation baselines.
+- `scripts/check_impact.py`: fit two training impacts and check the effect of swapping them.
+- `scripts/train_pilot.py`: train the independent link, blind graph and impact-aware graph models, then score the saved models on validation slabs. Use `--evaluate` for evaluation only.
 
 - `scripts/check_env.py`: checks the environment can run fracture-modes (must pass 20/20).
 - `scripts/make_wall.py`: the Day 3 test shape (wall with a window).

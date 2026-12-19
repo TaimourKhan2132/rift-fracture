@@ -13,6 +13,7 @@ The goal: breaks close to a physics-based reference, at roughly the cost of toda
 - **Phase 1, the RIFT-Arch dataset** (from 7 Nov): decisions D1–D5 accepted ([`docs/decisions.md`](docs/decisions.md)). Four workers per laptop generated the bulk of v2 between 29 Nov and 1 Dec. The final resume and recovery of the original wall #1144 brought the merged dataset to **2,000 shapes in 7 families**, each with 50 hits at six strengths on 256 cells. [Data log and recovery recipe](docs/data-log.md#recovery-of-the-original-wall-1144-5-dec).
 - How to run the generators: [`docs/run-dataset.md`](docs/run-dataset.md), [`docs/overnight-run.md`](docs/overnight-run.md).
 - **19 Dec 2026**. All 2,000 samples passed the v2 audit. The fixed-group and radius baselines have validation results on slabs. Arches and beams remain reserved for final evaluation. [Split, measurements and reproduction commands](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026).
+- **Phase 2 training pilot**. The graph network passed the two-impact check. Three models trained on 21,600 matched cases each. [Training instructions and measurements](docs/data-log.md#phase-2-training-pilot-19-dec-2026).
 
 ## Setup (data generation)
 
