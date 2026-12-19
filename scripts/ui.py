@@ -182,7 +182,7 @@ class Run:
             print(f"    {name} ...", flush=True)
         self._write(force=True)
 
-    def track(self, items, name, total=None):
+    def track(self, items, name, total=None, on_progress=None):
         """Loop over items with a progress bar, counts and time left."""
         items = list(items) if total is None and not hasattr(items, "__len__") else items
         total = len(items) if total is None else total
@@ -199,10 +199,12 @@ class Run:
                 elapsed = time.time() - started
                 left = elapsed / done * (total - done)
                 self.loop["done"] = done
+                if on_progress:
+                    on_progress(done, total)
                 if HAVE_RICH:
                     self._progress.update(task, completed=done, count=f"{done}/{total}",
                                           eta=f"about {fmt_time(left)} left" if done < total else "")
-                elif done == total or done - last_print >= max(1, total // 10):
+                elif not on_progress and (done == total or done - last_print >= max(1, total // 10)):
                     last_print = done
                     print(f"    {name}: {done}/{total} ({done / total:.0%}), "
                           f"about {fmt_time(left)} left", flush=True)
