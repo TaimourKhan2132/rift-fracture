@@ -478,3 +478,60 @@ To repeat the full pilot on CUDA, run
 ```
 
 GPU outputs go to `outputs/impact_check_cuda` and `outputs/phase2_pilot_cuda`. Omitting the device flag keeps the original CPU path. A CUDA request fails explicitly if the selected Python cannot use CUDA.
+
+## Full-data GPU runs 1 and 2 (19–20 Dec 2026)
+
+The pilot visited 6% of the training pool. These two runs test whether more data, a wider network and a decaying learning rate change the picture. Both use `scripts/train_full.py` on Waleed's laptop (RTX 4050 Laptop GPU) in a separate conda environment, `rift-train-gpu`: Python 3.11.18, PyTorch 2.15.0+cu132, NumPy 2.4.6. This differs from the `.venv` above (PyTorch 2.11.0+cu128), so reruns there should give close but not identical numbers.
+
+### What stays the same as the pilot
+
+Split v2-family-v1 (train 1,200 walls, L-corners and pillars; validate on 300 slabs; arches and beams sealed), the `LinkModel` architecture and inputs (cell centroids, volume, adjacency, link area, hit point and requested strength; no hit normals or outcome fields), AdamW, learning rate 0.002 at the start, positive weight 5. The impact-blind model was left out: the pilot already showed its collapse.
+
+### What changes
+
+Every pass visits all 300 cases of all 1,200 training shapes (360,000 cases), in steps of 100 cases from one shape. Validation scores all 90,000 slab cases at cutoffs 0.5, 0.6 and 0.7.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Hidden width | 24 (MLP 4,433 and GNN 9,137 parameters) | 64 |
+| Learning rate | constant | cosine decay to 0 over all steps |
+| Seeds | 2026 | 2026, 2027, 2028 |
+| Passes | 20, validated every 2 | 20, validated every 4 |
+| Seconds per pass | MLP 21.6, GNN 29.4 | MLP 36.3, GNN 52.8 |
+| Total time | 25 min 35 s | 1 h 41 min |
+
+### Results on validation slabs, cutoff 0.5
+
+Run 1 reports the best of ten validated passes by ARI (pass 18 for both models), so it is optimistic. Run 2 reports the last pass, with no choice made on validation, as the mean ± standard deviation over three seeds.
+
+| Method | Final F1 | ARI | IoU | Count MAE | Mean pieces |
+|---|---:|---:|---:|---:|---:|
+| Radius B2 | 0.4831 | 0.6353 | 0.5466 | 5.2907 | — |
+| Pilot GNN (6% of cases, 3 passes) | 0.6228 | 0.6216 | 0.5297 | 14.3168 | 22.16 |
+| Run 1 MLP, pass 18 | 0.6535 | 0.6280 | 0.5286 | 8.0382 | 15.65 |
+| Run 1 GNN, pass 18 | 0.6589 | 0.6399 | 0.5448 | 8.7081 | 16.35 |
+| Run 2 MLP, pass 20 | 0.6424 ± 0.0040 | 0.6040 ± 0.0044 | 0.5071 ± 0.0042 | 5.6490 ± 0.1762 | 12.64 ± 0.29 |
+| Run 2 GNN, pass 20 | 0.6385 ± 0.0043 | 0.6028 ± 0.0068 | 0.5033 ± 0.0068 | 5.2189 ± 0.4209 | 12.21 ± 0.57 |
+
+The teacher averaged 7.92 pieces per case on these slabs. At cutoff 0.7 the run 2 GNN gave 7.86 ± 0.56 pieces, but ARI fell to 0.4954 ± 0.0202.
+
+### What the runs show
+
+- All training cases instead of 6% raised final F1 and cut the fragment count: the run 1 GNN made 16.4 pieces per case against 22.2 in the pilot.
+- In run 1, validation swung between passes (GNN validation loss 0.2207 at pass 14, 0.3069 at pass 20) while training loss fell steadily. The GNN was ahead of the MLP at most validated passes, but by a margin of the same size as the swings.
+- In run 2 the GNN and the MLP are tied: every difference is within one standard deviation over seeds. Run 1's GNN lead is therefore not confirmed.
+- Run 2 brought the fragment-count error down to the radius rule's level (5.22 against 5.29) but gave lower ARI and IoU than the radius rule.
+- **Both models overfit the training families.** In run 2, training loss fell to 0.178 (GNN) and 0.189 (MLP) by pass 20, while all six runs had their lowest validation loss at pass 4 or 8. The best validated ARI at 0.5 was 0.6116–0.6295, reached at pass 4–16, against 0.5944–0.6111 at pass 20. The wider network fits walls, L-corners and pillars better and transfers worse to slabs.
+- A likely cause: both models receive absolute cell coordinates, which can encode family-specific positions that do not hold on an unseen family. A proposed run 3 removes them, keeping only features measured from the hit, and keeps the best validated pass by a rule fixed in advance.
+
+One validation family and the shared slab cases limit these conclusions. No model was scored on the test families.
+
+### Reproduce from the repo root
+
+```bat
+conda activate rift-train-gpu
+python scripts\train_full.py
+python scripts\train_full.py --width 64 --cosine --seeds 2026,2027,2028 --every 4 --out phase2_run2
+```
+
+Outputs, history and checkpoints go to `outputs/phase2_full` and `outputs/phase2_run2` (ignored by Git). Each run keeps the best validated pass by ARI and the last pass for every model and seed.
