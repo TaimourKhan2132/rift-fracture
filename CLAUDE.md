@@ -91,7 +91,7 @@ Run from the repo root. Use `rift-teacher` for data generation and `rift-train` 
 - `scripts/audit_v2.py` and `scripts/validate_rules.py`: verify the release, create the family split and reproduce the validation baselines.
 - `scripts/check_impact.py`: fit two training impacts and check the effect of swapping them.
 - `scripts/train_pilot.py`: train the independent link, blind graph and impact-aware graph models, then score the saved models on validation slabs. Use `--evaluate` for evaluation only.
-- `scripts/train_full.py` (**rift-train-gpu**, CUDA only): train the MLP and GNN on every training case for many passes, validate on slabs every few passes, keep the best and last pass. `--width`, `--cosine`, `--seeds`, `--out` (runs 1 and 2 in `docs/data-log.md`).
+- `scripts/train_full.py` (**rift-train-gpu**, CUDA only): train the MLP and GNN on every training case for many passes, validate on slabs every few passes, keep the best and last pass. `--width`, `--cosine`, `--seeds`, `--no-xyz` (drop absolute cell positions), `--out` (runs 1–3 in `docs/data-log.md`).
 
 - `scripts/check_env.py`: checks the environment can run fracture-modes (must pass 20/20).
 - `scripts/make_wall.py`: the Day 3 test shape (wall with a window).
