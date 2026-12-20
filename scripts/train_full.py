@@ -8,6 +8,8 @@ scored every few passes, and the best pass by validation ARI is kept.
 Run in rift-train-gpu:  python scripts/train_full.py [--epochs 20] [--every 2]
 Run 2 (cosine learning rate, width 64, three seeds):
     python scripts/train_full.py --width 64 --cosine --seeds 2026,2027,2028 --every 4 --out phase2_run2
+Run 3 (no absolute cell positions, width 24, cosine, three seeds, 12 passes):
+    python scripts/train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 12 --every 2 --out phase2_run3
 """
 import argparse
 import json
@@ -30,6 +32,43 @@ OUT = ROOT / "outputs/phase2_full"   # --out changes the folder
 DEPTH = {"MLP": 0, "GNN": 4}
 CUTOFFS = (.5, .6, .7)
 ROWS_PER_STEP = 100          # 3 steps per shape per pass, each a random third of its 300 cases
+
+
+class NoXYZModel(LinkModel):
+    """LinkModel without absolute cell positions as cell inputs (6 instead of 9).
+
+    Cells still see size, offset to the hit, distance to the hit and strength; the link
+    head is unchanged. Absolute position can let the model learn where the training
+    families have their cells, which does not carry over to new families.
+    """
+    def __init__(self, depth=4, width=24):
+        super().__init__(depth, width)
+        self.encode = torch.nn.Linear(6, width)
+
+    def forward(self, xyz, volume, links, area, adj, hits, strength):
+        batch = len(hits)
+        def repeat(features):
+            return features.unsqueeze(0).expand(batch, -1, -1)
+
+        rel = xyz - hits[:, None, :]
+        distance = rel.norm(dim=-1, keepdim=True)
+        size = volume / volume.mean()
+        power = strength[:, None, None] / .12
+        x = torch.cat((repeat(size[:, None]), rel, distance, power.expand_as(distance)), dim=-1)
+        x = self.encode(x).relu()
+        for layer in self.layers:
+            x = x + layer(torch.cat((x, adj @ x), dim=-1)).relu()
+
+        u, v = links.T
+        a, b = x.index_select(1, u), x.index_select(1, v)
+        midpoint = (xyz[u] + xyz[v]) * .5
+        radius = (midpoint - hits[:, None, :]).norm(dim=-1, keepdim=True)
+        length = (xyz[u] - xyz[v]).norm(dim=-1)
+        geom = repeat(torch.stack((area / area.mean(), length * 10), dim=1))
+        scaled = radius / volume.mean().pow(1/3)
+        features = torch.cat(((a+b)*.5, (a-b).abs(), geom, radius, scaled,
+                              power.expand_as(radius)), dim=-1)
+        return self.head(features).squeeze(-1)
 
 
 class OnDevice:
@@ -83,6 +122,9 @@ def main():
     parser.add_argument("--cosine", action="store_true", help="cosine decay of the learning rate to 0")
     parser.add_argument("--seeds", default=str(SEED), help="comma-separated seeds, one run each")
     parser.add_argument("--out", default="phase2_full", help="folder under outputs/")
+    parser.add_argument("--no-xyz", action="store_true",
+                        help="drop absolute cell positions from the cell inputs (run 3)")
+    parser.add_argument("--max-shapes", type=int, default=0, help="quick test: use only N train/val shapes")
     args = parser.parse_args()
     global OUT
     OUT = ROOT / "outputs" / args.out
@@ -96,13 +138,15 @@ def main():
     with ui.Run("RIFT Phase 2 full GPU run", OUT, steps=3) as run:
         with run.step("Verify files and load train and validation shapes to the GPU"):
             ids = verified_ids("train", "validation")
+            if args.max_shapes:
+                ids = {k: v[:args.max_shapes] for k, v in ids.items()}
             train = load(ids["train"], device, run, "Train shapes")
             val = load(ids["validation"], device, run, "Validation slabs")
         history, best = [], {}
         with run.step(f"Train {len(runs)} runs for {args.epochs} passes on all training cases"):
             for (kind, seed), name in zip(runs, names):
                 torch.manual_seed(seed)
-                model = LinkModel(DEPTH[kind], width=args.width).to(device)
+                model = (NoXYZModel if args.no_xyz else LinkModel)(DEPTH[kind], width=args.width).to(device)
                 opt = torch.optim.AdamW(model.parameters(), lr=LR)
                 total = args.epochs * len(train) * math.ceil(300 / ROWS_PER_STEP)
                 sched = (torch.optim.lr_scheduler.CosineAnnealingLR(opt, total) if args.cosine else None)
@@ -145,14 +189,14 @@ def main():
                         if top["ari"] > best[name]["ari"]:
                             best[name] = dict(ari=top["ari"], epoch=epoch)
                             torch.save(dict(model=model.state_dict(), depth=DEPTH[kind], width=args.width,
-                                            epoch=epoch, fingerprint=FINGERPRINT),
+                                            no_xyz=args.no_xyz, epoch=epoch, fingerprint=FINGERPRINT),
                                        OUT / f"{name}_best.pt")
                     else:
                         run.note(f"{name} pass {epoch}: train loss {entry['train_loss']:.4f} "
                                  f"({entry['seconds']} s)")
                     history.append(entry)
                     (OUT / "history.json").write_text(json.dumps(history, indent=2))
-                torch.save(dict(model=model.state_dict(), depth=DEPTH[kind], width=args.width, epoch=args.epochs,
+                torch.save(dict(model=model.state_dict(), depth=DEPTH[kind], width=args.width, no_xyz=args.no_xyz, epoch=args.epochs,
                                 fingerprint=FINGERPRINT), OUT / f"{name}_last.pt")
         with run.step("Summarize the best validation pass of each model"):
             rows = []
@@ -182,7 +226,7 @@ def main():
                              "\n\n" + "\n".join("| " + " | ".join(r) + " |"
                                                 for r in [fcols, ["---"] * len(fcols)] + final))
             (OUT / "summary.json").write_text(json.dumps(dict(
-                seeds=args.seeds, width=args.width, cosine=args.cosine, epochs=args.epochs,
+                seeds=args.seeds, width=args.width, cosine=args.cosine, no_xyz=args.no_xyz, epochs=args.epochs,
                 rows_per_step=ROWS_PER_STEP, pos_weight=POS_WEIGHT,
                 lr=LR, split="v2-family-v1", fingerprint=FINGERPRINT, device=torch.cuda.get_device_name(0),
                 torch=torch.__version__, best=best), indent=2))

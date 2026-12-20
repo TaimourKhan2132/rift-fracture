@@ -535,3 +535,42 @@ python scripts\train_full.py --width 64 --cosine --seeds 2026,2027,2028 --every 
 ```
 
 Outputs, history and checkpoints go to `outputs/phase2_full` and `outputs/phase2_run2` (ignored by Git). Each run keeps the best validated pass by ARI and the last pass for every model and seed.
+
+## Full-data GPU run 3: no absolute positions (21 Dec 2026)
+
+Run 3 tests the likely cause of the overfitting seen in run 2. The new flag `--no-xyz` in `scripts/train_full.py` swaps `LinkModel` for a subclass, `NoXYZModel`. In this subclass the per-cell input drops the absolute centroid (x, y, z) and keeps 6 of the 9 values: relative cell volume, offset to the hit (3), distance to the hit and strength. The graph layers and the link head are unchanged. The head still sees link area, link length, the midpoint distance to the hit and strength, all measured relative to the shape or the hit. Centroids are still used to compute these relative quantities. D2 is unchanged: the model gets only hit location and strength, with no hit direction or hit normal. Without the flag the script behaves exactly as in runs 1 and 2. `rift_model.py` is untouched.
+
+Everything else is as in run 2, except the network is width 24 again, the run is 12 passes long, and validation happens every 2 passes. The cosine learning-rate decay is kept, with seeds 2026, 2027 and 2028, on the same machine and environment. Each pass took MLP 20.5 s and GNN 28.9 s. Total time was 43 min 24 s.
+
+### Results on validation slabs, cutoff 0.5
+
+These are last-pass results (pass 12, with no choice made on validation), as the mean ± standard deviation over three seeds. The run 2 rows and the radius rule are repeated for comparison.
+
+| Method | Final F1 | ARI | IoU | Count MAE | Mean pieces |
+|---|---:|---:|---:|---:|---:|
+| Radius B2 | 0.4831 | 0.6353 | 0.5466 | 5.2907 | — |
+| Run 2 MLP, pass 20 | 0.6424 ± 0.0040 | 0.6040 ± 0.0044 | 0.5071 ± 0.0042 | 5.6490 ± 0.1762 | 12.64 ± 0.29 |
+| Run 2 GNN, pass 20 | 0.6385 ± 0.0043 | 0.6028 ± 0.0068 | 0.5033 ± 0.0068 | 5.2189 ± 0.4209 | 12.21 ± 0.57 |
+| Run 3 MLP, pass 12 | 0.6312 ± 0.0004 | 0.5924 ± 0.0012 | 0.4907 ± 0.0010 | 6.7838 ± 0.1185 | 13.87 ± 0.15 |
+| Run 3 GNN, pass 12 | 0.6474 ± 0.0010 | 0.6200 ± 0.0022 | 0.5246 ± 0.0023 | 7.1491 ± 0.2999 | 14.31 ± 0.38 |
+
+At cutoff 0.7 the run 3 GNN gave 7.53 ± 0.27 pieces, close to the teacher's 7.92, but ARI fell to 0.4845 ± 0.0068. The MLP gave 7.53 ± 0.09 pieces with ARI 0.4522 ± 0.0038.
+
+### What run 3 shows
+
+- **The GNN now leads the MLP**, by 0.016 in F1, 0.028 in ARI and 0.034 in IoU. Each margin is more than 10 times the seed-to-seed standard deviation. Removing absolute positions raised the GNN's scores over run 2 and lowered the MLP's. This fits the idea that the MLP was using absolute position as a stand-in for context, while the GNN can get context from neighbouring cells through its graph layers.
+- **Less overfitting.** Final training loss stayed higher (GNN 0.200 against 0.178 in run 2). Two of the three GNN seeds had their lowest validation loss at the last pass (0.2269 and 0.2290); the third had it at pass 8 (0.2197, against 0.2277 at pass 12). The run 2 decline from the best validated pass to the last did not recur for the GNN. The MLP still swung between passes (validation loss 0.229–0.289).
+- **The GNN's last-pass F1, ARI and IoU are the best of any run so far that involves no choice made on validation.** They are below the single-seed best pass of run 1 (F1 0.6589, ARI 0.6399), which was chosen on validation.
+- **The models still produce too many pieces**, 14.3 per case against the teacher's 7.92. The radius rule still has higher ARI (0.6353) and IoU (0.5466). The models find crack boundaries far better (F1 0.647 against 0.483) but split objects into extra small pieces, and ARI and IoU penalise that. The positive weight of 5 pushes the model towards predicting breaks, so the planned loss-weight test (1, 2, 5) is the natural next step, on top of the run 3 inputs.
+
+One validation family and the shared slab cases limit these conclusions. No model was scored on the test families.
+
+### Reproduce from the repo root
+
+```bat
+conda activate rift-train-gpu
+set PYTHONIOENCODING=utf-8
+python scripts\train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 12 --every 2 --out phase2_run3
+```
+
+Outputs go to `outputs/phase2_run3` (ignored by Git). Checkpoints record `no_xyz: true`. `--max-shapes N` limits training and validation to N shapes for a quick test of the code.
