@@ -15,6 +15,7 @@ DEFAULTS = dict(
     direction="raw",          # offset to the hit: "raw", "aug" (random 90-degree turns), "none"
     rule=False,               # tell each cell where the radius rule would put it
     geo=False,                # how exposed each cell is, from its links
+    elastic=False,            # how a push at the hit spreads through the cell graph (crude physics)
     pool=False,               # a whole-object summary added after every layer
     attention=False,          # every cell looks at every other cell, not only neighbours
     body=0.,                  # weight of a second head: is this cell knocked loose?
@@ -37,6 +38,42 @@ def rule_position(distance, volume, strength):
     q = torch.empty_like(distance).scatter_(-1, order, middle)
     ratio = (q / strength[..., None]).clamp_min(1e-4).log().clamp(-3, 3)
     return torch.stack((q, ratio / 3, torch.sigmoid(-4 * ratio)), dim=-1)
+
+
+def stiffness(xyz, volume, links, area, mask, alphas=(.3, .1, .03), modes=12):
+    """Per-shape spring model of the cell graph. Needs one 256 x 256 solve per shape, about 20 ms.
+
+    Every link is a spring: stiff if its shared face is large and its cells are close. The
+    teacher solves a far finer version of the same kind of problem.
+    Returns spread (B,3,N,N): row i says how a push on cell i spreads, over 3 ranges.
+            weak   (B,L): how much the object's slowest bending patterns pull this link apart.
+    """
+    b, n = volume.shape
+    out_spread, out_weak = [], []
+    for k in range(b):
+        l, m = links[k][mask[k]], int(mask[k].sum())
+        u, v = l.T
+        w = area[k][mask[k]] / (xyz[k][u] - xyz[k][v]).norm(dim=-1)
+        lap = torch.zeros(n, n, dtype=torch.float64, device=xyz.device)
+        lap[u, v] = lap[v, u] = -w.double()
+        lap -= torch.diag(lap.sum(1))
+        lap /= lap.diagonal().mean()
+        eye = torch.eye(n, dtype=torch.float64, device=xyz.device)
+        # (L + aI)^-1 times a has rows that sum to one: small a = the push travels further.
+        out_spread.append(torch.stack([a * torch.linalg.inv(lap + a * eye) for a in alphas]).float())
+        value, vector = torch.linalg.eigh(lap)
+        pull = ((vector[u, 1:modes + 1] - vector[v, 1:modes + 1]).square() / value[1:modes + 1]).sum(1)
+        weak = torch.zeros(links.shape[1], device=xyz.device)
+        weak[mask[k]] = (pull / pull.mean()).float()
+        out_weak.append(weak)
+    return torch.stack(out_spread), torch.stack(out_weak)
+
+
+def push_response(spread, distance, cell_width):
+    """Log of the pushed amount reaching each cell. Only matrix multiplies at impact time."""
+    at = torch.softmax(-2 * (distance / cell_width).square(), dim=-1)      # B C N: which cells are hit
+    reach = torch.einsum("bcn,bknm->bckm", at, spread)                     # B C K N
+    return (reach * distance.shape[-1]).clamp_min(1e-4).log().permute(0, 1, 3, 2) / 4
 
 
 def random_turns(batch, device):
@@ -66,16 +103,16 @@ class Attention(nn.Module):
 class NightModel(nn.Module):
     def __init__(self, cfg):
         super().__init__()
-        self.cfg = cfg
+        self.cfg = cfg = dict(DEFAULTS, **cfg)   # older checkpoints lack newer settings
         w = cfg["width"]
-        cell = 4 + 3 * (cfg["direction"] != "none") + 3 * cfg["rule"] + 2 * cfg["geo"]
+        cell = 4 + 3 * (cfg["direction"] != "none") + 3 * cfg["rule"] + 2 * cfg["geo"] + 3 * cfg["elastic"]
         self.encode = nn.Linear(cell, w)
         self.layers = nn.ModuleList(nn.Linear((3 if cfg["pool"] else 2) * w, w)
                                     for _ in range(cfg["depth"]))
         self.attend = nn.ModuleList(Attention(w) for _ in range(cfg["depth"])) if cfg["attention"] else None
         self.norms = nn.ModuleList(nn.LayerNorm(w) for _ in range(cfg["depth"])) if cfg["attention"] else None
         self.drop = nn.Dropout(cfg["dropout"])
-        self.head = nn.Sequential(nn.Linear(2 * w + 5 + 6 * cfg["rule"], 48), nn.ReLU(),
+        self.head = nn.Sequential(nn.Linear(2 * w + 5 + 6 * cfg["rule"] + 7 * cfg["elastic"], 48), nn.ReLU(),
                                   nn.Linear(48, 32), nn.ReLU(), nn.Linear(32, 1))
         self.body = nn.Sequential(nn.Linear(w, 32), nn.ReLU(), nn.Linear(32, 1)) if cfg["body"] else None
         self.embed = nn.Linear(w, 8) if cfg["pair"] else None
@@ -97,6 +134,9 @@ class NightModel(nn.Module):
         if cfg["rule"]:
             rank = rule_position(distance, volume, strength)
             parts.append(rank)
+        if cfg["elastic"]:
+            response = push_response(g["spread"], distance, cell_width)
+            parts.append(response)
         if cfg["geo"]:
             parts.append(g["geo"][:, None].expand(b, c, n, 2))
         x = self.encode(torch.cat(parts, dim=-1)).relu()
@@ -134,6 +174,11 @@ class NightModel(nn.Module):
         if cfg["rule"]:
             ra, rz = ends(rank)
             parts += [(ra + rz) / 2, (ra - rz).abs()]
+        if cfg["elastic"]:
+            # The teacher breaks a link when its two sides move apart: compare the two ends.
+            ea, ez = ends(response)
+            weak = g["weak"].clamp_min(1e-3).log()[:, None, :, None].expand(b, c, links, 1) / 3
+            parts += [(ea + ez) / 2, (ea - ez).abs(), weak]
         out = dict(link=self.head(torch.cat(parts, dim=-1)).squeeze(-1))
         if self.body is not None:
             out["body"] = self.body(x).squeeze(-1)

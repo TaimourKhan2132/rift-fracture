@@ -9,13 +9,14 @@ from audit_v2 import DATA
 from night_model import DEFAULTS, NightModel, random_turns, score
 from night_train import Data, read_config
 
-EVERYTHING = dict(DEFAULTS, rule=True, geo=True, pool=True, attention=True, body=1., pair=1.)
+EVERYTHING = dict(DEFAULTS, rule=True, geo=True, elastic=True, pool=True, attention=True, body=1., pair=1.)
 
 
 class NightTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data = Data("cpu", limit=3)
+        cls.data.add_stiffness()
 
     def test_scores_match_numpy(self):
         """The GPU scorer must agree with the project's own metrics, including on noisy cuts."""
