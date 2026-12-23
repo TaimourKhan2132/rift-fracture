@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 from audit_v2 import DATA, FINGERPRINT, ROOT
-from night_model import DEFAULTS, NightModel, decodings, loss_terms, random_turns, score
+from night_model import DEFAULTS, NightModel, decodings, loss_terms, random_turns, score, stiffness
 from validate_rules import radius_groups, verified_ids
 
 OUT = ROOT / "outputs/night"
@@ -89,6 +89,15 @@ class Data:
             touching.scatter_add_(1, self.links[..., e], self.area)
         self.geo = torch.stack((touching / self.volume.pow(2 / 3) / 5, self.adj.sum(-1) / 12.), -1)
 
+        self.spread = self.weak = None
+
+    def add_stiffness(self):
+        """Only for elastic models: 256 x 256 solves, about a minute for all shapes on a CPU."""
+        if self.spread is None:
+            parts = [stiffness(self.xyz[k:k+1], self.volume[k:k+1], self.links[k:k+1], self.area[k:k+1],
+                               self.mask[k:k+1]) for k in range(len(self.ids))]
+            self.spread, self.weak = (torch.cat(p) for p in zip(*parts))
+
     def graph(self, k, attention=False):
         """Geometry of the shapes in k, trimmed to the longest link list among them."""
         longest = int(self.mask[k].sum(1).max())
@@ -96,6 +105,8 @@ class Data:
         g = dict(xyz=self.xyz[k], volume=self.volume[k], links=self.links[k, :longest],
                  area=self.area[k, :longest], mask=self.mask[k, :longest], area_mean=self.area_mean[k],
                  geo=self.geo[k], adj=adj / adj.sum(-1, keepdim=True).clamp_min(1))
+        if self.spread is not None:
+            g.update(spread=self.spread[k], weak=self.weak[k, :longest])
         if attention:
             g["gap"] = torch.cdist(g["xyz"], g["xyz"]) / self.volume[k].mean(-1).pow(1/3)[:, None, None]
         return g
@@ -170,6 +181,8 @@ def train(name, cfg, data, deadline):
         sets["holdout"] = np.flatnonzero(data.is_train & (data.family == cfg["holdout"]))
         if not len(sets["holdout"]):
             raise ValueError(f"{cfg['holdout']!r} is not a training family")
+    if cfg["elastic"]:
+        data.add_stiffness()
     model = NightModel(cfg).to(data.device)
     average = copy.deepcopy(model) if cfg["ema"] else None
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"])
