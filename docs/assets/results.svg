@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-label="RIFT results. On 300 validation slabs (90,000 hits): ARI 0.700 for RIFT against 0.635 for the radius rule and 0.638 for the tuned rule; IoU 0.615 against 0.547 and 0.542; break-link F1 0.695 against 0.483 and 0.532. With one training family hidden, RIFT's ARI beats the radius rule on every family: wall 0.646 vs 0.572, L-corner 0.698 vs 0.649, square pillar 0.588 vs 0.343, round pillar 0.572 vs 0.336.">
+  <style>
+    text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, Menlo, monospace; }
+    .lab { font-size: 13px; letter-spacing: 3px; fill: #c8ff2e; font-weight: 700; }
+    .h { font-size: 15px; font-weight: 700; fill: #f4f4f5; }
+    .m { font-size: 13px; fill: #8a8a93; }
+    .val { font-size: 13px; fill: #f4f4f5; }
+    .b { transform-box: fill-box; transform-origin: left; transform: scaleX(0); animation: grow 1s cubic-bezier(.2,.8,.2,1) forwards; }
+    .rule { fill: #3a3a42; } .tuned { fill: #66666f; } .rift { fill: #c8ff2e; }
+    .key { font-size: 13px; fill: #8a8a93; }
+    @keyframes grow { to { transform: scaleX(1); } }
+    @media (prefers-reduced-motion: reduce) { .b { animation: none; transform: none; } }
+  </style>
+  <rect width="1200" height="470" rx="20" fill="#0c0c0e"/>
+  <rect x="0.5" y="0.5" width="1199" height="469" rx="20" fill="none" stroke="#26262c"/>
+  <text class="mono lab" x="48" y="46">// RESULTS · HIGHER IS BETTER</text>
+  <text class="h" x="48" y="86">Unseen family: 300 slabs, 90,000 hits</text>
+  <text class="h" x="660" y="86">Hide one training family, score it (ARI)</text>
+  <text class="mono m" x="48" y="128">ARI</text>
+  <rect class="b rule" style="animation-delay: 0.10s" x="110" y="138" width="266.8" height="14" rx="3"/>
+  <text class="mono val" x="384.8" y="150">0.635</text>
+  <rect class="b tuned" style="animation-delay: 0.18s" x="110" y="160" width="267.9" height="14" rx="3"/>
+  <text class="mono val" x="385.9" y="172">0.638</text>
+  <rect class="b rift" style="animation-delay: 0.26s" x="110" y="182" width="294.2" height="14" rx="3"/>
+  <text class="mono val" x="412.2" y="194">0.700</text>
+  <text class="mono m" x="48" y="224">IoU</text>
+  <rect class="b rule" style="animation-delay: 0.25s" x="110" y="234" width="229.6" height="14" rx="3"/>
+  <text class="mono val" x="347.6" y="246">0.547</text>
+  <rect class="b tuned" style="animation-delay: 0.33s" x="110" y="256" width="227.7" height="14" rx="3"/>
+  <text class="mono val" x="345.7" y="268">0.542</text>
+  <rect class="b rift" style="animation-delay: 0.41s" x="110" y="278" width="258.4" height="14" rx="3"/>
+  <text class="mono val" x="376.4" y="290">0.615</text>
+  <text class="mono m" x="48" y="320">F1</text>
+  <rect class="b rule" style="animation-delay: 0.40s" x="110" y="330" width="202.9" height="14" rx="3"/>
+  <text class="mono val" x="320.9" y="342">0.483</text>
+  <rect class="b tuned" style="animation-delay: 0.48s" x="110" y="352" width="223.3" height="14" rx="3"/>
+  <text class="mono val" x="341.3" y="364">0.532</text>
+  <rect class="b rift" style="animation-delay: 0.56s" x="110" y="374" width="291.7" height="14" rx="3"/>
+  <text class="mono val" x="409.7" y="386">0.695</text>
+  <text class="mono m" x="660" y="128">Wall</text>
+  <rect class="b rule" style="animation-delay: 0.20s" x="660" y="138" width="240.1" height="14" rx="3"/>
+  <text class="mono val" x="908.1" y="150">0.572</text>
+  <rect class="b rift" style="animation-delay: 0.28s" x="660" y="160" width="271.4" height="14" rx="3"/>
+  <text class="mono val" x="939.4" y="172">0.646</text>
+  <text class="mono m" x="660" y="200">L-corner</text>
+  <rect class="b rule" style="animation-delay: 0.35s" x="660" y="210" width="272.6" height="14" rx="3"/>
+  <text class="mono val" x="940.6" y="222">0.649</text>
+  <rect class="b rift" style="animation-delay: 0.43s" x="660" y="232" width="293.2" height="14" rx="3"/>
+  <text class="mono val" x="961.2" y="244">0.698</text>
+  <text class="mono m" x="660" y="272">Square pillar</text>
+  <rect class="b rule" style="animation-delay: 0.50s" x="660" y="282" width="144.2" height="14" rx="3"/>
+  <text class="mono val" x="812.2" y="294">0.343</text>
+  <rect class="b rift" style="animation-delay: 0.58s" x="660" y="304" width="246.8" height="14" rx="3"/>
+  <text class="mono val" x="914.8" y="316">0.588</text>
+  <text class="mono m" x="660" y="344">Round pillar</text>
+  <rect class="b rule" style="animation-delay: 0.65s" x="660" y="354" width="141.2" height="14" rx="3"/>
+  <text class="mono val" x="809.2" y="366">0.336</text>
+  <rect class="b rift" style="animation-delay: 0.73s" x="660" y="376" width="240.3" height="14" rx="3"/>
+  <text class="mono val" x="908.3" y="388">0.572</text>
+  <rect x="48" y="404" width="14" height="14" rx="3" fill="#3a3a42"/><text class="key" x="70" y="416">radius rule (B2)</text>
+  <rect x="210" y="404" width="14" height="14" rx="3" fill="#66666f"/><text class="key" x="232" y="416">radius rule tuned on training families</text>
+  <rect x="530" y="404" width="14" height="14" rx="3" fill="#c8ff2e"/><text class="key" x="552" y="416">RIFT (attention model, decoder fixed beforehand)</text>
+  <text class="key" x="48" y="444">Arches and beams are sealed: no model has been scored on them yet.</text>
+</svg>
