@@ -25,7 +25,7 @@ from night_model import NightModel
 from night_train import Data
 from validate_rules import radius_groups
 
-OUTLINES = [("body", c) for c in (.25, .3, .35, .4, .45)] + [("link", c) for c in (.08, .12, .16, .2)]
+OUTLINES = [("body", c) for c in (.25, .3, .35, .4, .45)] + [("link", c) for c in (.08, .12, .16, .2, .25, .3)]
 JOIN = (0., .25, .5, .75, 1.)
 KEYS = ("ari", "iou", "count_error", "tp", "fp", "fn", "pieces")
 
