@@ -70,6 +70,17 @@ class NightTests(unittest.TestCase):
             together = model(self.data.graph(both, True), hits, strength)["link"][0, :, :int(count[k])]
         torch.testing.assert_close(together, self.run_model(cfg, k, rows)["link"][0], atol=2e-5, rtol=1e-4)
 
+    def test_relative_model_ignores_object_scale(self):
+        """Growing the whole object, hit included, must not change the answer."""
+        cfg, rows, k = dict(DEFAULTS, rule=True, geo=True, pool=True, direction="none", relative=True, body=1.), torch.arange(0, 300, 40), torch.tensor([0])
+        torch.manual_seed(0)
+        model = NightModel(cfg).eval()
+        g = self.data.graph(k)
+        hits, strength, _ = self.data.impacts(k, rows[None])
+        big = dict(g, xyz=g["xyz"] * 2, volume=g["volume"] * 8, area=g["area"] * 4, area_mean=g["area_mean"] * 4)
+        with torch.no_grad():
+            torch.testing.assert_close(model(g, hits, strength)["link"], model(big, hits * 2, strength)["link"], atol=1e-4, rtol=1e-4)
+
     def test_queue_refuses_anything_but_settings(self):
         for bad in (dict(name="../x"), dict(name="a", code="print(1)"), dict(name="a", width="24"), dict(name="a", rule=1)):
             with self.assertRaises(ValueError):
