@@ -20,7 +20,7 @@ from night_model import NightModel
 
 OUT = ROOT / "outputs/unity"
 # Fixed on held-out training families, see docs/data-log.md.
-DECODE = dict(bodyCutoff=.35, join=-.25)
+DECODE = dict(bodyCutoff=.35, join=.5)
 
 
 class DemoModel(nn.Module):
