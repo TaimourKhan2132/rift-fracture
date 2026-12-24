@@ -9,6 +9,10 @@ Two copies of the same object take the same shot. Left: RIFT. Right: the radius 
 3. Wait for Unity to finish importing. The Console must show no red errors.
 4. Menu bar: **RIFT > Build demo scene**. Then press Play.
 
+`python scripts/export_unity.py --model outputs/night/h_wall_att/model.pt --ids 12,20,28,43,59,103` makes those files.
+
+The scripts were compiled and their core checked outside Unity. They have not been run inside Unity yet.
+
 ## Controls
 
 | Input | Action |
@@ -28,6 +32,7 @@ Two copies of the same object take the same shot. Left: RIFT. Right: the radius 
 
 ## Limits
 
+- The exported model never saw a wall or a slab in training (`h_wall_att`: pillars and L-corners only), so every object in the demo is a new kind of shape for it.
 - The part that stays is fixed in place, even when nothing holds it up any more.
 - The first hit uses the task RIFT was trained on. Later hits run on the damaged object, which it was **not** trained on. That is research question 3 and is still open.
 - Hit direction only pushes the debris. It never changes what breaks (decision D2).
