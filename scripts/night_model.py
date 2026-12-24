@@ -16,6 +16,7 @@ DEFAULTS = dict(
     rule=False,               # tell each cell where the radius rule would put it
     geo=False,                # how exposed each cell is, from its links
     elastic=False,            # how a push at the hit spreads through the cell graph (crude physics)
+    relative=False,           # measure every length in cell widths, never in absolute units
     pool=False,               # a whole-object summary added after every layer
     attention=False,          # every cell looks at every other cell, not only neighbours
     body=0.,                  # weight of a second head: is this cell knocked loose?
@@ -105,14 +106,14 @@ class NightModel(nn.Module):
         super().__init__()
         self.cfg = cfg = dict(DEFAULTS, **cfg)   # older checkpoints lack newer settings
         w = cfg["width"]
-        cell = 4 + 3 * (cfg["direction"] != "none") + 3 * cfg["rule"] + 2 * cfg["geo"] + 3 * cfg["elastic"]
+        cell = 4 - cfg["relative"] + 3 * (cfg["direction"] != "none") + 3 * cfg["rule"] + 2 * cfg["geo"] + 3 * cfg["elastic"]
         self.encode = nn.Linear(cell, w)
         self.layers = nn.ModuleList(nn.Linear((3 if cfg["pool"] else 2) * w, w)
                                     for _ in range(cfg["depth"]))
         self.attend = nn.ModuleList(Attention(w) for _ in range(cfg["depth"])) if cfg["attention"] else None
         self.norms = nn.ModuleList(nn.LayerNorm(w) for _ in range(cfg["depth"])) if cfg["attention"] else None
         self.drop = nn.Dropout(cfg["dropout"])
-        self.head = nn.Sequential(nn.Linear(2 * w + 5 + 6 * cfg["rule"] + 7 * cfg["elastic"], 48), nn.ReLU(),
+        self.head = nn.Sequential(nn.Linear(2 * w + 5 - cfg["relative"] + 6 * cfg["rule"] + 7 * cfg["elastic"], 48), nn.ReLU(),
                                   nn.Linear(48, 32), nn.ReLU(), nn.Linear(32, 1))
         self.body = nn.Sequential(nn.Linear(w, 32), nn.ReLU(), nn.Linear(32, 1)) if cfg["body"] else None
         self.embed = nn.Linear(w, 8) if cfg["pair"] else None
@@ -128,7 +129,8 @@ class NightModel(nn.Module):
         cell_width = volume.mean(-1).pow(1 / 3)[:, None, None]
         power = (strength / .12)[..., None].expand(b, c, n)
         size = (volume / volume.mean(-1, keepdim=True))[:, None].expand(b, c, n)
-        parts = [torch.stack((size, distance, distance / cell_width / 10, power), dim=-1)]
+        near = distance / cell_width / 10
+        parts = [torch.stack((size, near, power) if cfg["relative"] else (size, distance, near, power), dim=-1)]
         if cfg["direction"] != "none":
             parts.append(rel if turn is None else rel @ turn[:, None])
         if cfg["rule"]:
@@ -167,10 +169,13 @@ class NightModel(nn.Module):
         radius = ((pu + pv)[:, None] / 2 - hits[:, :, None]).norm(dim=-1)  # B C L
         links = radius.shape[-1]
         area = g["area"] / g["area_mean"][:, None]
-        geom = torch.stack((area, (pu - pv).norm(dim=-1) * 10), dim=-1)[:, None].expand(b, c, links, 2)
+        length = (pu - pv).norm(dim=-1)
+        length = length / cell_width[:, :, 0] if cfg["relative"] else length * 10
+        geom = torch.stack((area, length), dim=-1)[:, None].expand(b, c, links, 2)
         # Sums and absolute differences: swapping a link's ends cannot change the answer.
-        parts = [(a + z) / 2, (a - z).abs(), geom,
-                 torch.stack((radius, radius / cell_width, (strength / .12)[..., None].expand_as(radius)), -1)]
+        push = (strength / .12)[..., None].expand_as(radius)
+        reach = (radius / cell_width / 5, push) if cfg["relative"] else (radius, radius / cell_width, push)
+        parts = [(a + z) / 2, (a - z).abs(), geom, torch.stack(reach, -1)]
         if cfg["rule"]:
             ra, rz = ends(rank)
             parts += [(ra + rz) / 2, (ra - rz).abs()]
