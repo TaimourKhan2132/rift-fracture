@@ -93,6 +93,11 @@ Run from the repo root. Use `rift-teacher` for data generation and `rift-train` 
 - `scripts/train_pilot.py`: train the independent link, blind graph and impact-aware graph models, then score the saved models on validation slabs. Use `--evaluate` for evaluation only.
 - `scripts/train_full.py` (**rift-train-gpu**, CUDA only): train the MLP and GNN on every training case for many passes, validate on slabs every few passes, keep the best and last pass. `--width`, `--cosine`, `--seeds`, `--no-xyz` (drop absolute cell positions), `--out` (runs 1–3 in `docs/data-log.md`).
 
+- `scripts/night_train.py` and `scripts/night_model.py` (CUDA `.venv`; start with `Run_RIFT_Night.cmd`): train a queue of models from `outputs/night/jobs.jsonl`. A job holds settings only. `scripts/test_night.py` checks the GPU scorer against `fracture_metrics.py`.
+- `scripts/night_score.py`: the two-step decoder. `choose` picks its cutoffs on hidden training families, `score` applies them. `scripts/tuned_rule.py`: the tuned radius rule.
+- `scripts/cell_meshes.py`, `scripts/compare_breaks.py`, `scripts/render_breaks.py`, `scripts/caption_breaks.py`: exact piece meshes, typical hits, Blender pictures, captions. They need `manifold3d` and `bpy`, which are in no team environment yet.
+- `scripts/export_unity.py` and `scripts/check_unity_core.py`: export the network and objects for `unity/RiftDemo`, and compare its C# with Python (needs `dotnet` and `onnxruntime`).
+
 - `scripts/check_env.py`: checks the environment can run fracture-modes (must pass 20/20).
 - `scripts/make_wall.py`: the Day 3 test shape (wall with a window).
 - `scripts/make_shapes.py`: the RIFT-Arch base shapes (walls, L-corners, arches, slabs, beams, square and round pillars). One OBJ per ID in `data/rift-arch/shapes/`, one line per ID in `data/rift-arch/shapes.jsonl`, previews in `outputs/shapes/`. The ID alone decides the shape; IDs already made are skipped.

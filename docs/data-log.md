@@ -574,3 +574,95 @@ python scripts\train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 1
 ```
 
 Outputs go to `outputs/phase2_run3` (ignored by Git). Checkpoints record `no_xyz: true`. `--max-shapes N` limits training and validation to N shapes for a quick test of the code.
+
+## Overnight GPU queue: attention, a two-step decoder and hidden-family tests (24 Dec 2026)
+
+Built on run 3. The queue ran on TKR's laptop (RTX 4050 Laptop GPU, `.venv`, PyTorch 2.11.0+cu128) with `scripts/night_train.py`. Split v2-family-v1 is unchanged. **Arches and beams stay sealed: no model was scored on them.** The GPU scorer reproduces the radius rule's recorded slab scores exactly (ARI 0.6353, F1 0.4831) and matches `fracture_metrics.py` in the tests.
+
+### What changed in the model
+
+- **Mixed steps.** Each step holds 16 shapes from different families with 25 hits each, instead of 100 hits on one shape.
+- **Rule input (`rule`).** Each cell is told where the radius rule would rank it: the share of volume nearer the hit, divided by the strength. This is known before any prediction.
+- **No direction (`direction: none`).** The offset vector is dropped. Only distances remain, so turning an object cannot change the answer.
+- **Body head (`body`).** A second output per cell: is it knocked loose?
+- **Exposure (`geo`) and object summary (`pool`).** How much of a cell's surface touches neighbours, and a volume-weighted average over all cells after every layer.
+- **Attention (`attention`).** After every graph layer, each cell also looks at all other cells, with a learned penalty on distance. Still only matrix multiplies (D4). 22,370 parameters.
+
+### Which change helped (slabs, cutoffs body 0.4 and link 0.5, last pass)
+
+These use one fixed cutoff pair from the queue's own report, to compare models with each other. The first two rows have no body head and use link 0.5 alone.
+
+| Model | ARI | IoU | F1 |
+|---|---:|---:|---:|
+| Run 3 inputs, mixed steps (a01) | 0.6316 | 0.5377 | 0.6519 |
+| + rule input, no direction (b05) | 0.6679 | 0.5771 | 0.6780 |
+| + body head (b06) | 0.6746 | 0.5819 | 0.6751 |
+| + exposure + object summary (b08), mean of 3 seeds | 0.6891 | 0.6010 | 0.6810 |
+| b08 without the rule input (c04) | 0.6879 | 0.5996 | 0.6807 |
+| b08 without exposure (c03) | 0.6729 | 0.5811 | 0.6775 |
+| b08 + attention (b10), mean of 2 seeds | **0.7118** | **0.6268** | **0.6980** |
+
+Seeds barely matter: b08 gave ARI 0.6888, 0.6892 and 0.6894, attention gave 0.7118 twice.
+
+The exposure feature earns its place (0.016 ARI). The rule input does not: removing it from b08 costs 0.001 ARI, so RIFT is not copying the radius rule. It can probably be dropped, which would be a cleaner claim. This was not retested with attention.
+
+### Two-step decoder
+
+Old: cut every link above a cutoff, then take connected pieces. One false break makes a splinter, and one missed break glues two pieces together.
+
+New (`scripts/night_score.py`): first draw the hole (cells cut off from the main body), then join the loose cells by the strongest average bond until no bond beats a limit. The cutoffs were chosen on training families hidden from the model, never on slabs: outline from links at 0.25, join limit 0.25.
+
+### Main result: 300 slabs, 90,000 hits, decoder fixed beforehand
+
+| Method | ARI | IoU | F1 | Count MAE | Mean pieces |
+|---|---:|---:|---:|---:|---:|
+| Radius rule (B2) | 0.6353 | 0.5466 | 0.4831 | 5.2907 | 3.01 |
+| Radius rule tuned on training families | 0.6378 | 0.5422 | 0.5316 | 4.8917 | 3.68 |
+| Attention, seed 2026 | **0.7004** | **0.6153** | **0.6946** | 4.8768 | 12.11 |
+| Attention, seed 2027 | 0.6976 | 0.6128 | 0.6943 | 4.9793 | 12.21 |
+
+95% intervals of attention (seed 2026) minus B2, resampling whole shapes: ARI +0.062 to +0.069, IoU +0.065 to +0.073, F1 +0.209 to +0.214. The count error beats B2 but only **ties the tuned rule**, so do not claim it as a win.
+
+### Harder test: hide a training family
+
+A slab is close to a wall lying down, so slabs alone are a gentle test. Each row trains on the other three training families and scores the hidden one (every third shape). The decoder cutoffs were chosen on every tenth shape of these same families, averaged over all four, so these rows are slightly less independent than the slab result.
+
+| Hidden family | Radius rule ARI | Attention ARI | Radius rule F1 | Attention F1 |
+|---|---:|---:|---:|---:|
+| Wall | 0.5717 | **0.6462** | 0.4345 | **0.6276** |
+| L-corner | 0.6491 | **0.6980** | 0.4813 | **0.6813** |
+| Square pillar | 0.3434 | **0.5876** | 0.3228 | **0.5053** |
+| Round pillar | 0.3363 | **0.5721** | 0.3190 | **0.5541** |
+
+With walls hidden (trained on pillars and L-corners only), attention still beats B2 on slabs: ARI 0.6831 against 0.6353, F1 0.6840 against 0.4831. On hidden walls its count error is clearly worse than the rule's (6.19 against 3.63).
+
+### What did not work
+
+- **Spring model of the cell graph (`elastic`).** Training loss improved (0.1820 against 0.1865), slabs did not (ARI 0.6660 against 0.6685; 400 training shapes, 6 passes, CPU).
+- **Scale-free sizes (`relative`).** Slightly worse on hidden walls (ARI 0.6397 against 0.6468) and on slabs (0.6664 against 0.6698). Small CPU runs scored on every fifth shape.
+- **Grouping loss on all cell pairs (`pair`).** ARI 0.6906 against 0.6891 for b08. Too small to justify 1.8 times the training time.
+- **Random turns of the object (`direction: aug`).** Alone it changed little: ARI 0.6357 against 0.6316.
+- **Long training of the graph model.** With walls hidden, 12 passes gave slab ARI 0.589 and 2 passes gave 0.664 (body 0.4, link 0.5). It learns the training families too well. Attention at 4 passes did not show this drop.
+
+### Is the limit the data or the network?
+
+Diagnosis only, model discarded: b08 trained on 200 slabs and scored on the other 100 reached ARI 0.688. Never having seen a slab, it reaches 0.689 on all 300. Moving to a new family was not what held b08 back.
+
+### Limits
+
+- Slabs were looked at many times while comparing models. Only the sealed families can give a clean final number.
+- RIFT still makes too many small pieces: 12.1 per slab hit against the teacher's 7.9.
+- All scores compare to one teacher run per shape. The teacher itself agrees with a re-meshed copy of the same wall at only about 0.65–0.68 ARI (Day 6f), so scores near 1 are not expected.
+- Speed outside Unity, one CPU thread: features 0.5 ms, network 4.6 ms, grouping 0.2 ms per hit. Unity timing is still open.
+- `night_train.py` prints its own progress and does not feed the dashboard yet.
+
+### Reproduce
+
+```bat
+Run_RIFT_Night.cmd
+python scripts\night_score.py choose outputs\night\h_wall_att outputs\night\h_lcorner_att outputs\night\h_psquare_att outputs\night\h_pround_att --every 10 --out choose_att
+python scripts\night_score.py score outputs\night\b10_attention --outline link --cut .25 --join .25
+python scripts\tuned_rule.py
+```
+
+The queue file `outputs/night/jobs.jsonl` lists every model and its settings. Each finished model keeps them in `result.json`.
