@@ -1,7 +1,8 @@
 """Render one impact as a still or a falling clip: teacher, radius rule and RIFT on the same hit.
 
 Reads a small .npz written by compare_breaks.py (cell labels per method), rebuilds the pieces with
-cell_meshes.py, joins the cells of each fragment, and lets Blender's rigid bodies drop them.
+cell_meshes.py, joins the cells of each fragment, and moves each one on a simple falling path.
+The paths ignore collisions, so every method is drawn the same way.
 Needs the bpy package (Blender as a Python module). Offline pictures only, not the game demo.
 
     python scripts/render_breaks.py outputs/visuals/00012_h03_s5.npz --panel teacher --frame 14
@@ -46,12 +47,14 @@ def build(npz, panel, push, standing):
     lift = 0. if standing else 1.6                               # slabs are shown as a raised floor
     move = lambda v: (v - [0, low, 0]) @ turn.T + [0, 0, lift]
     hit = move(hit[None])[0]
-    normal = turn @ d["hit_normal"]
+    # Shoot straight through the thin side. The direction is for the picture only: it never
+    # changes which pieces break (decision D2).
+    every = np.concatenate([move(v) for v, _ in pieces])
+    thin = np.ptp(every, axis=0).argmin()
+    normal = np.zeros(3)
+    normal[thin] = 1. if hit[thin] >= every[:, thin].mean() else -1.
     concrete = material("concrete", (.52, .51, .49))
     paints = [material(f"piece{i}", c) for i, c in enumerate(COLOURS)]
-    scene = bpy.context.scene
-    bpy.ops.rigidbody.world_add()
-    scene.rigidbody_world.enabled = True
     bodies = []
     for lab in np.unique(labels):
         vs, fs, count = [], [], 0
@@ -62,35 +65,35 @@ def build(npz, panel, push, standing):
         centre = v.mean(0)
         ob = add_mesh(f"fragment{lab}", v - centre, f, concrete if lab == 0 else paints[(lab - 1) % len(paints)])
         ob.location = centre
-        bpy.context.view_layer.objects.active = ob
-        ob.select_set(True)
-        bpy.ops.rigidbody.object_add(type="PASSIVE" if lab == 0 else "ACTIVE")
-        ob.rigid_body.collision_shape = "MESH" if lab == 0 else "CONVEX_HULL"
-        ob.rigid_body.collision_margin = .001
-        ob.rigid_body.friction = .8
-        ob.rigid_body.mass = max(.1, 2400 * float(d["volume_m3"][labels == lab].sum()))
-        ob.select_set(False)
         if lab != 0:
             bodies.append((ob, centre))
-    # Two animated frames give each loose piece its starting speed: away from the hit, along the shot.
+    paths = []
     for ob, centre in bodies:
         away = centre - hit
         far = np.linalg.norm(away) + .15
-        speed = push * (-normal * 1. + .5 * away / far) / (1 + 2 * far)
-        ob.rigid_body.kinematic = True
-        ob.keyframe_insert("rigid_body.kinematic", frame=1)
-        ob.keyframe_insert("location", frame=1)
-        ob.location = mathutils.Vector(centre + speed * 2 / 24)
-        ob.keyframe_insert("location", frame=3)
-        ob.rigid_body.kinematic = False
-        ob.keyframe_insert("rigid_body.kinematic", frame=4)
+        speed = push * (-normal + .35 * away / far) / (1 + far)
+        spin = np.cross(-normal, away / far) * 1.5
+        rest = -min(v.co.z for v in ob.data.vertices)          # height at which it lies on the floor
+        paths.append((ob, centre, speed, spin, rest))
     bpy.ops.mesh.primitive_plane_add(size=60)
     floor = bpy.context.object
     floor.data.materials.append(material("floor", (.80, .79, .77)))
-    bpy.ops.rigidbody.object_add(type="PASSIVE")
     size = np.ptp(np.concatenate([move(v) for v, _ in pieces]), axis=0)
     middle = np.concatenate([move(v) for v, _ in pieces]).mean(0)
-    return middle, size, hit, normal
+    return middle, size, normal, paths
+
+
+def move_pieces(paths, seconds):
+    for ob, centre, speed, spin, rest in paths:
+        where = centre + speed * seconds - np.array([0, 0, 4.905]) * seconds ** 2
+        if where[2] < rest:                                     # landed: stop there
+            t = (speed[2] + math.sqrt(max(0, speed[2] ** 2 + 19.62 * (centre[2] - rest)))) / 9.81
+            where, seconds_moving = centre + speed * t, t
+            where[2] = rest
+        else:
+            seconds_moving = seconds
+        ob.location = where
+        ob.rotation_euler = spin * seconds_moving
 
 
 def camera_and_light(middle, size, normal, standing, args):
@@ -127,7 +130,7 @@ def main():
     p.add_argument("--panel", default="teacher")
     p.add_argument("--frame", type=int, default=0, help="render this frame only")
     p.add_argument("--frames", type=int, default=0, help="render a clip of this many frames")
-    p.add_argument("--push", type=float, default=2.5, help="starting speed of the pieces, m/s")
+    p.add_argument("--push", type=float, default=1.6, help="starting speed of the pieces, m/s")
     p.add_argument("--size", default="960x640")
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--zoom", type=float, default=1.)
@@ -135,7 +138,7 @@ def main():
     args = p.parse_args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    middle, size, _, normal = build(args.npz, args.panel, args.push, not args.slab)
+    middle, size, normal, paths = build(args.npz, args.panel, args.push, not args.slab)
     camera_and_light(middle, size, normal, not args.slab, args)
     scene.render.engine = "CYCLES"
     scene.cycles.samples, scene.cycles.use_denoising = args.samples, True
@@ -144,16 +147,12 @@ def main():
     scene.view_settings.view_transform = "AgX"
     scene.render.resolution_x, scene.render.resolution_y = map(int, args.size.split("x"))
     scene.render.fps = 24
-    scene.frame_end = max(args.frames, args.frame, 2)
-    scene.rigidbody_world.point_cache.frame_end = scene.frame_end
-    scene.rigidbody_world.substeps_per_frame = 20
     base = args.npz.with_suffix("")
-    for frame in range(1, scene.frame_end + 1):       # the physics must be stepped in order
-        scene.frame_set(frame)
-        if args.frames or frame == args.frame:
-            scene.render.image_settings.file_format = "PNG"
-            scene.render.filepath = str(base.parent / f"{base.name}_{args.panel}_{frame:03d}.png")
-            bpy.ops.render.render(write_still=True)
+    scene.render.image_settings.file_format = "PNG"
+    for frame in range(1, args.frames + 1) if args.frames else [args.frame]:
+        move_pieces(paths, max(0, frame - 1) / 24)
+        scene.render.filepath = str(base.parent.resolve() / f"{base.name}_{args.panel}_{frame:03d}.png")
+        bpy.ops.render.render(write_still=True)
 
 
 if __name__ == "__main__":
