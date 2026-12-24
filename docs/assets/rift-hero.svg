@@ -75,7 +75,7 @@
   <rect width="1200" height="400" rx="20" fill="url(#dots)" opacity=".7"/>
   <rect x="0.5" y="0.5" width="1199" height="399" rx="20" fill="none" stroke="#26262c"/>
   <text class="mono label" x="64" y="72">FINAL YEAR PROJECT // UMT LAHORE</text>
-  <circle class="live" cx="965" cy="67" r="5"/>
+  <circle class="live" cx="946" cy="67" r="5"/>
   <text class="mono status" x="1136" y="72" text-anchor="end">PHASE 2 · TRAINING</text>
   <use class="whole" href="#t" xlink:href="#t"/>
   <g class="pc" style="transform-origin: 108.0px 138.4px; animation: m0 9s cubic-bezier(.2,.8,.2,1) infinite">
@@ -254,10 +254,10 @@
     <circle class="ring" cx="860" cy="160" r="10"/>
   </g>
   <text class="mono lead" x="64" y="308">></text>
-  <text class="mono ph p0" x="92" y="308">Real-Time Inference of Fracture Topology.</text>
-  <text class="mono ph p1" x="92" y="308" style="animation-delay: 3.5s">a graph network decides what breaks.</text>
-  <text class="mono ph p2" x="92" y="308" style="animation-delay: 7s">trained on a physics-based reference.</text>
-  <text class="mono ph p3" x="92" y="308" style="animation-delay: 10.5s">about 5 ms per hit on one CPU thread.</text>
+  <text class="mono ph p0" x="106" y="308">Real-Time Inference of Fracture Topology.</text>
+  <text class="mono ph p1" x="106" y="308" style="animation-delay: 3.5s">a graph network decides what breaks.</text>
+  <text class="mono ph p2" x="106" y="308" style="animation-delay: 7s">trained on a physics-based reference.</text>
+  <text class="mono ph p3" x="106" y="308" style="animation-delay: 10.5s">about 5 ms per hit on one CPU thread.</text>
   <line x1="64" y1="342" x2="1136" y2="342" stroke="#26262c"/>
   <text class="mono foot" x="64" y="370">2,000 SHAPES  ·  600,000 LABELLED HITS  ·  256 CELLS PER SHAPE  ·  ARCHES + BEAMS SEALED</text>
 </svg>
