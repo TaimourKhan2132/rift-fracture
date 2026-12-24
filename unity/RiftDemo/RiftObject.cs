@@ -141,11 +141,13 @@ namespace Rift
             var x = new Inputs(graph, hit.x, hit.y, hit.z, strength);
             using var cell = new Tensor<float>(new TensorShape(graph.N, Inputs.CellFeatures), x.Cell);
             using var near = new Tensor<float>(new TensorShape(graph.N, graph.N), x.Adjacency);
+            using var gap = new Tensor<float>(new TensorShape(graph.N, graph.N), x.Gap);
             using var link = new Tensor<float>(new TensorShape(graph.L, Inputs.LinkFeatures), x.Link);
             using var u = new Tensor<int>(new TensorShape(graph.L), graph.U);
             using var v = new Tensor<int>(new TensorShape(graph.L), graph.V);
             worker.SetInput("cells", cell);
             worker.SetInput("adjacency", near);
+            worker.SetInput("gap", gap);
             worker.SetInput("links", link);
             worker.SetInput("u", u);
             worker.SetInput("v", v);
