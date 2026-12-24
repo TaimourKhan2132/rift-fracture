@@ -18,7 +18,7 @@ namespace Rift
         class ObjectFile
         {
             public int id, cells;
-            public float scale, posWeight, bodyCutoff, join;
+            public float scale, posWeight, cut, join;
             public float[] offset, xyz, volume, area, vertices;
             public int[] u, v, vertexStart;
         }
@@ -152,9 +152,8 @@ namespace Rift
             worker.SetInput("u", u);
             worker.SetInput("v", v);
             worker.Schedule();
-            float[] body = (worker.PeekOutput("body") as Tensor<float>).DownloadToArray();
             float[] broke = (worker.PeekOutput("link") as Tensor<float>).DownloadToArray();
-            return Fragments.FromNetwork(graph, body, broke, file.bodyCutoff, file.join, file.posWeight);
+            return Fragments.FromNetwork(graph, broke, file.cut, file.join, file.posWeight);
         }
 
         void OnDestroy()

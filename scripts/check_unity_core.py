@@ -2,7 +2,7 @@
 
 Needs the .NET SDK (dotnet) and onnxruntime. For every test hit it checks the features, the
 network's answer through ONNX, the final pieces, and the radius rule.
-    python scripts/check_unity_core.py --model outputs/night/b10_attention/model.pt
+    python scripts/check_unity_core.py --model outputs/night/h_wall_att/model.pt
 """
 import argparse
 import subprocess
@@ -17,7 +17,7 @@ import torch
 from audit_v2 import DATA, ROOT
 from export_unity import DECODE, export_model, load
 from fracture_metrics import fragments
-from night_score import group_loose
+from night_score import group_loose, outline
 from validate_rules import radius_groups
 
 # No packages are needed, so the project lists no package sources and builds offline.
@@ -43,9 +43,9 @@ class Program {
         o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Gap)); o.WriteLine(S(x.Link));
         o.WriteLine(string.Join(" ", Fragments.FromRadius(g, h[0], h[1], h[2], h[3])));
       } else {
-        var p = t[k].Split('|'); var d = F(p[3]);
-        var b = F(p[1]); var l = F(p[2]);
-        w.Restart(); var r = Fragments.FromNetwork(g, b, l, d[0], d[1], d[2]);
+        var p = t[k].Split('|'); var d = F(p[2]);
+        var l = F(p[1]);
+        w.Restart(); var r = Fragments.FromNetwork(g, l, d[0], d[1], d[2]);
         if (k > 24) { ms += w.Elapsed.TotalMilliseconds; timed++; }
         o.WriteLine(string.Join(" ", r));
       }
@@ -108,22 +108,23 @@ def main():
                 cell, link = nums(got[5*k], -1, 9), nums(got[5*k+3], -1, 11)
                 near, gap = (nums(got[5*k+j], len(xyz), len(xyz)) for j in (1, 2))
                 start = time.perf_counter()
-                body, broke = net.run(None, dict(cells=cell, adjacency=near, gap=gap, links=link, u=links[:, 0].astype(np.int64),
+                broke, = net.run(None, dict(cells=cell, adjacency=near, gap=gap, links=link, u=links[:, 0].astype(np.int64),
                                                  v=links[:, 1].astype(np.int64)))
                 times.setdefault("network", []).append(1000 * (time.perf_counter() - start))
                 with torch.no_grad():
                     want = model(g, torch.tensor(hits[h])[None, None], torch.tensor(strength[s])[None, None])
-                worst = max(worst, np.abs(want["body"][0, 0].numpy() - body).max(), np.abs(want["link"][0, 0].numpy() - broke).max())
-                answers.append((body, broke))
+                worst = max(worst, np.abs(want["link"][0, 0].numpy() - broke).max())
+                answers.append(broke)
                 z = rule[h*6+s]
                 expected = fragments(links, (z[links[:, 0]] != z[links[:, 1]])[None], volume.astype(float))[0]
                 rule_same += np.array_equal(expected, np.array(got[5*k+4].split(), int))
-            tail = f"{DECODE['bodyCutoff']} {DECODE['join']} {model.cfg['pos_weight']}"
-            pieces = csharp("group", head + [text(np.append(hits[h], strength[s])) + f"|{text(b)}|{text(l)}|{tail}"
-                                             for (h, s), (b, l) in zip(cases, answers)])
-            for line, (b, l) in zip(pieces, answers):
-                loose = b > np.log(DECODE["bodyCutoff"] / (1 - DECODE["bodyCutoff"]))
-                cut = group_loose(links.astype(int), loose, np.log(model.cfg["pos_weight"]) - l, area, [DECODE["join"]])[0]
+            tail = f"{DECODE['cut']} {DECODE['join']} {model.cfg['pos_weight']}"
+            pieces = csharp("group", head + [text(np.append(hits[h], strength[s])) + f"|{text(l)}|{tail}"
+                                             for (h, s), l in zip(cases, answers)])
+            for line, l in zip(pieces, answers):
+                odds = (l - np.log(model.cfg["pos_weight"]))[None]
+                loose = outline("link", DECODE["cut"], links.astype(int), odds, None, volume.astype(float))[0]
+                cut = group_loose(links.astype(int), loose, -odds[0], area, [DECODE["join"]])[0]
                 want = fragments(links, cut[None], volume.astype(float))[0]
                 same += np.array_equal(want, np.array(line.split(), int))
             hits_checked += len(cases)
