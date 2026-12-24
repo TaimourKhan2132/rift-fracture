@@ -148,15 +148,19 @@ namespace Rift
     public static class Fragments
     {
         /// Network outputs to pieces: draw the hole first, then group what fell out of it.
-        /// Returns a piece number per cell; 0 is the part that stays.
-        public static int[] FromNetwork(CellGraph g, float[] body, float[] link, float bodyCutoff, float join, float posWeight)
+        /// The hole is every cell cut off from the main part by links that break with probability
+        /// above `cut`. Returns a piece number per cell; 0 is the part that stays.
+        /// Same steps as night_score.py with --outline link.
+        public static int[] FromNetwork(CellGraph g, float[] link, float cut, float join, float posWeight)
         {
-            float edge = (float)Math.Log(bodyCutoff / (1 - bodyCutoff)), shift = (float)Math.Log(posWeight);
+            // Training with weight w multiplied the odds of "broken" by w. Take that back out.
+            float edge = (float)Math.Log(cut / (1 - cut)), shift = (float)Math.Log(posWeight);
             var broken = new bool[g.L];
-            var loose = new bool[g.N];
-            for (int i = 0; i < g.N; i++) loose[i] = body[i] > edge;
             var hold = new float[g.L];
-            for (int e = 0; e < g.L; e++) hold[e] = shift - link[e];
+            for (int e = 0; e < g.L; e++) { hold[e] = shift - link[e]; broken[e] = -hold[e] > edge; }
+            int[] rough = Components(g, broken);
+            var loose = new bool[g.N];
+            for (int i = 0; i < g.N; i++) loose[i] = rough[i] != 0;
             int[] group = Join(g, hold, loose, join);
             for (int e = 0; e < g.L; e++)
             {
