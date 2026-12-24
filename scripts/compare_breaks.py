@@ -2,7 +2,7 @@
 
 To avoid showing only lucky hits, each picked hit is the one whose RIFT score (ARI) is closest to
 RIFT's own average on that object, among hits where the teacher breaks something off.
-    python scripts/compare_breaks.py outputs/night/h_wall_b06 --ids 12,28,20 --body .35 --join .5
+    python scripts/compare_breaks.py outputs/night/h_wall_b06 --ids 12,28,20 --outline body --cut .35 --join .5
 """
 import argparse
 from pathlib import Path
@@ -11,7 +11,7 @@ import numpy as np
 
 from audit_v2 import DATA, ROOT
 from fracture_metrics import fragments, scores
-from night_score import group_loose, load_model, outputs
+from night_score import group_loose, load_model, outline, outputs
 from night_train import Data
 from validate_rules import radius_groups
 
@@ -22,7 +22,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("--ids", required=True)
-    parser.add_argument("--body", type=float, required=True)
+    parser.add_argument("--outline", choices=("body", "link"), required=True)
+    parser.add_argument("--cut", type=float, required=True)
     parser.add_argument("--join", type=float, required=True)
     parser.add_argument("--level", type=int, default=5, help="strength index 0-5 (5 = 12%%)")
     args = parser.parse_args()
@@ -40,7 +41,7 @@ def main():
         zone = radius_groups(s["cell_centroid"], volume, s["hit_point"], s["strength"])
         rule = fragments(links, zone[:, u] != zone[:, v], volume)
         link, body = outputs([model], data, k)
-        loose = body > np.log(args.body / (1 - args.body))
+        loose = outline(args.outline, args.cut, links, link, body, volume)
         rift = fragments(links, np.stack([group_loose(links, loose[c], -link[c], area, [args.join])[0]
                                           for c in range(300)]), volume)
         rows = np.arange(50) * 6 + args.level

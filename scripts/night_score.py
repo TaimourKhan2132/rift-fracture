@@ -1,6 +1,7 @@
 """Turn network outputs into pieces in two steps, and score saved night models with it.
 
-Step 1 draws the outline of the hole: which cells does the body head call loose?
+Step 1 draws the outline of the hole. Two ways: the body head says which cells are loose
+("body"), or every cell cut off from the main body by likely breaks is loose ("link").
 Step 2 groups the loose cells: join the two groups with the strongest average bond, again and
 again, until no bond beats the limit. One weak link can no longer glue two pieces together,
 and one false break can no longer cut a piece in two.
@@ -8,7 +9,7 @@ and one false break can no longer cut a piece in two.
 Choose the two cutoffs on training families hidden from the model, never on slabs:
     python scripts/night_score.py choose outputs/night/h_*_b06
 Then score slabs once with the chosen numbers:
-    python scripts/night_score.py score outputs/night/b06_rule_nodir_body --body .35 --join .5
+    python scripts/night_score.py score outputs/night/b08_rule_nodir_body_geo_pool --outline body --cut .35 --join .5
 """
 import argparse
 import json
@@ -24,7 +25,8 @@ from night_model import NightModel
 from night_train import Data
 from validate_rules import radius_groups
 
-BODY, JOIN = (.25, .3, .35, .4, .45), (0., .25, .5, .75, 1.)
+OUTLINES = [("body", c) for c in (.25, .3, .35, .4, .45)] + [("link", c) for c in (.08, .12, .16, .2)]
+JOIN = (0., .25, .5, .75, 1.)
 KEYS = ("ari", "iou", "count_error", "tp", "fp", "fn", "pieces")
 
 
@@ -67,6 +69,12 @@ def group_loose(links, loose, hold, area, limits):
     return result
 
 
+def outline(kind, cut, links, link, body, volume):
+    """Loose cells per hit. Both cutoffs are probabilities."""
+    edge = np.log(cut / (1 - cut))
+    return body > edge if kind == "body" else fragments(links, link > edge, volume) != 0
+
+
 def load_model(folder):
     saved = torch.load(Path(folder) / "model.pt", map_location="cpu", weights_only=True)
     model = NightModel(saved["config"])
@@ -89,7 +97,7 @@ def outputs(models, data, k):
     return link / len(models), body / len(models)
 
 
-def per_shape(models, data, which, bodies, joins, run, name):
+def per_shape(models, data, which, outlines, joins, run, name):
     """Sum of every metric per shape: {setting: array (shapes, metrics)}, plus the radius rule."""
     joins = sorted(joins, reverse=True)
     table = {}
@@ -107,11 +115,11 @@ def per_shape(models, data, which, bodies, joins, run, name):
         zone = radius_groups(data.xyz[k].numpy(), volume, data.hits[k].numpy(), data.strength[k].numpy())
         add("rule", zone[:, links[:, 0]] != zone[:, links[:, 1]])
         link, body = outputs(models, data, k)
-        for cut in bodies:
-            loose = body > np.log(cut / (1 - cut))
+        for kind, cut in outlines:
+            loose = outline(kind, cut, links, link, body, volume)
             rows = [group_loose(links, loose[c], -link[c], area, joins) for c in range(300)]
             for j, limit in enumerate(joins):
-                add((cut, limit), np.stack([r[j] for r in rows]))
+                add((kind, cut, limit), np.stack([r[j] for r in rows]))
     return {key: np.array(rows) for key, rows in table.items()}
 
 
@@ -138,7 +146,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mode", choices=("choose", "score"))
     parser.add_argument("models", nargs="+", type=Path)
-    parser.add_argument("--body", type=float)
+    parser.add_argument("--outline", choices=("body", "link"))
+    parser.add_argument("--cut", type=float)
     parser.add_argument("--join", type=float)
     parser.add_argument("--every", type=int, default=1, help="use every Nth shape")
     parser.add_argument("--together", action="store_true", help="score: average the models into one")
@@ -167,8 +176,8 @@ def main():
                 else:
                     which = np.flatnonzero(~data.is_train)
                 which = which[::args.every]
-                bodies, joins = (BODY, JOIN) if args.mode == "choose" else ([args.body], [args.join])
-                table = per_shape(models, data, which, bodies, joins, run, name)
+                outlines, joins = (OUTLINES, JOIN) if args.mode == "choose" else ([(args.outline, args.cut)], [args.join])
+                table = per_shape(models, data, which, outlines, joins, run, name)
                 for key, t in table.items():
                     collected.setdefault(str(key), []).append(means(t))
                     if args.mode == "score":
@@ -182,19 +191,19 @@ def main():
                     run.note(f"{name}: 95% intervals of the difference (ARI, IoU, F1, count MAE): "
                              f"{report[name]['interval_vs_rule']}")
             if args.mode == "choose":
-                # Rule fixed before looking: the body cutoff with the best ARI, then, among join limits
+                # Rule: the outline with the best ARI, then, among join limits
                 # that keep F1 within 0.01 of the best, the one with the smallest piece-count error.
                 # Average over families, so a family with many shapes does not decide alone.
                 for key, parts in collected.items():
                     m = {q: float(np.mean([p[q] for p in parts])) for q in parts[0]}
                     report[key] = dict(mean=m, families=parts)
                     rows.append([key] + [f"{m[q]:.4f}" for q in ("ari", "iou", "f1", "count_mae", "pieces")])
-                mean = {(b, j): report[str((b, j))]["mean"] for b in BODY for j in JOIN}
-                cut = max(BODY, key=lambda b: max(mean[b, j]["ari"] for j in JOIN))
-                top = max(mean[cut, j]["f1"] for j in JOIN)
-                limit = min((j for j in JOIN if mean[cut, j]["f1"] >= top - .01), key=lambda j: mean[cut, j]["count_mae"])
-                report["chosen"] = dict(body=cut, join=limit)
-                run.note(f"Chosen on hidden training families: --body {cut} --join {limit}")
+                mean = {(o, j): report[str((*o, j))]["mean"] for o in OUTLINES for j in JOIN}
+                best = max(OUTLINES, key=lambda o: max(mean[o, j]["ari"] for j in JOIN))
+                top = max(mean[best, j]["f1"] for j in JOIN)
+                limit = min((j for j in JOIN if mean[best, j]["f1"] >= top - .01), key=lambda j: mean[best, j]["count_mae"])
+                report["chosen"] = dict(outline=best, join=limit)
+                run.note(f"Chosen on hidden training families: --outline {best[0]} --cut {best[1]} --join {limit}")
         (out / f"{args.mode}.json").write_text(json.dumps(report, indent=1))
         columns = ["Setting", "ARI", "IoU", "F1", "Count MAE", "Pieces"]
         run.table(args.mode, columns, rows)
