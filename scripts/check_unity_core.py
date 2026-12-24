@@ -2,7 +2,7 @@
 
 Needs the .NET SDK (dotnet) and onnxruntime. For every test hit it checks the features, the
 network's answer through ONNX, the final pieces, and the radius rule.
-    python scripts/check_unity_core.py --model outputs/night/b08_rule_nodir_body_geo_pool/model.pt
+    python scripts/check_unity_core.py --model outputs/night/b10_attention/model.pt
 """
 import argparse
 import subprocess
@@ -40,7 +40,7 @@ class Program {
       if (a[0] == "features") {
         w.Restart(); var x = new Inputs(g, h[0], h[1], h[2], h[3]);
         if (k > 24) { ms += w.Elapsed.TotalMilliseconds; timed++; }   // skip warm-up
-        o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Link));
+        o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Gap)); o.WriteLine(S(x.Link));
         o.WriteLine(string.Join(" ", Fragments.FromRadius(g, h[0], h[1], h[2], h[3])));
       } else {
         var p = t[k].Split('|'); var d = F(p[3]);
@@ -102,11 +102,13 @@ def main():
             adj[links[:, 0], links[:, 1]] = adj[links[:, 1], links[:, 0]] = 1
             touching = np.bincount(links.ravel(), np.repeat(area, 2), len(xyz))
             g["geo"] = torch.tensor(np.stack((touching / volume ** (2 / 3) / 5, adj.sum(1) / 12), -1).astype(np.float32))[None]
+            g["gap"] = torch.cdist(g["xyz"], g["xyz"]) / g["volume"].mean() ** (1 / 3)
             g["adj"] = torch.tensor(adj / adj.sum(1, keepdims=True))[None]
             for k, (h, s) in enumerate(cases):
-                cell, near, link = nums(got[4*k], -1, 9), nums(got[4*k+1], len(xyz), len(xyz)), nums(got[4*k+2], -1, 11)
+                cell, link = nums(got[5*k], -1, 9), nums(got[5*k+3], -1, 11)
+                near, gap = (nums(got[5*k+j], len(xyz), len(xyz)) for j in (1, 2))
                 start = time.perf_counter()
-                body, broke = net.run(None, dict(cells=cell, adjacency=near, links=link, u=links[:, 0].astype(np.int64),
+                body, broke = net.run(None, dict(cells=cell, adjacency=near, gap=gap, links=link, u=links[:, 0].astype(np.int64),
                                                  v=links[:, 1].astype(np.int64)))
                 times.setdefault("network", []).append(1000 * (time.perf_counter() - start))
                 with torch.no_grad():
@@ -115,7 +117,7 @@ def main():
                 answers.append((body, broke))
                 z = rule[h*6+s]
                 expected = fragments(links, (z[links[:, 0]] != z[links[:, 1]])[None], volume.astype(float))[0]
-                rule_same += np.array_equal(expected, np.array(got[4*k+3].split(), int))
+                rule_same += np.array_equal(expected, np.array(got[5*k+4].split(), int))
             tail = f"{DECODE['bodyCutoff']} {DECODE['join']} {model.cfg['pos_weight']}"
             pieces = csharp("group", head + [text(np.append(hits[h], strength[s])) + f"|{text(b)}|{text(l)}|{tail}"
                                              for (h, s), (b, l) in zip(cases, answers)])

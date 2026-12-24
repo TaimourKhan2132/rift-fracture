@@ -49,7 +49,7 @@ namespace Rift
     public class Inputs
     {
         public const int CellFeatures = 9, LinkFeatures = 11;
-        public float[] Cell, Adjacency, Link;
+        public float[] Cell, Adjacency, Gap, Link;
 
         public Inputs(CellGraph g, float hx, float hy, float hz, float strength)
         {
@@ -105,6 +105,13 @@ namespace Rift
                 Cell[k + 7] = touching[i] / (float)Math.Pow(g.Volume[i], 2.0 / 3.0) / 5;
                 Cell[k + 8] = degree[i] / 12f;
             }
+
+            // Distance between every two cells, in cell widths: the attention layers look less at far cells.
+            Gap = new float[n * n];
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < i; j++)
+                    Gap[i * n + j] = Gap[j * n + i] = Length(g.Xyz[3 * i] - g.Xyz[3 * j],
+                        g.Xyz[3 * i + 1] - g.Xyz[3 * j + 1], g.Xyz[3 * i + 2] - g.Xyz[3 * j + 2]) / width;
 
             // Row i averages over the neighbours of cell i.
             Adjacency = new float[n * n];
