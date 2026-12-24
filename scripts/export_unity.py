@@ -1,6 +1,6 @@
 """Write everything the Unity demo needs: the network as ONNX, and objects as piece meshes.
 
-    python scripts/export_unity.py --model outputs/night/b10_attention/model.pt --ids 103,59
+    python scripts/export_unity.py --model outputs/night/h_wall_att/model.pt --ids 12,20,28,43,59,103
 
 The network is exported without its feature code (RiftCore.cs computes the inputs), so only matrix
 multiplies, additions, ReLU and Gather remain. Decision D4: no scatter operations.
@@ -19,8 +19,8 @@ from cell_meshes import cell_meshes
 from night_model import NightModel
 
 OUT = ROOT / "outputs/unity"
-# Fixed on held-out training families, see docs/data-log.md.
-DECODE = dict(bodyCutoff=.35, join=.5)
+# Chosen on hidden training families by night_score.py choose, see docs/data-log.md.
+DECODE = dict(cut=.25, join=.25)
 
 
 class DemoModel(nn.Module):
@@ -32,7 +32,7 @@ class DemoModel(nn.Module):
         for key, value in allowed.items():
             if cfg[key] != value:
                 raise ValueError(f"the Unity demo expects {key}={value}")
-        self.encode, self.layers, self.head, self.body = model.encode, model.layers, model.head, model.body
+        self.encode, self.layers, self.head = model.encode, model.layers, model.head
         self.attend, self.norms = model.attend, model.norms
 
     @staticmethod
@@ -54,7 +54,7 @@ class DemoModel(nn.Module):
                 x = x + self.attention(self.attend[i], self.norms[i](x), gap)
         a, b = x[u], x[v]
         joined = torch.cat(((a + b) / 2, (a - b).abs(), links), dim=-1)
-        return self.body(x).squeeze(-1), self.head(joined).squeeze(-1)
+        return self.head(joined).squeeze(-1)
 
 
 def load(path):
@@ -70,7 +70,7 @@ def export_model(demo, path):
                torch.randint(0, n, (l,)), torch.randint(0, n, (l,)))
     cells, links = torch.export.Dim("cells", min=2, max=256), torch.export.Dim("links", min=2, max=4096)
     torch.onnx.export(demo, example, str(path), input_names=["cells", "adjacency", "gap", "links", "u", "v"],
-                      output_names=["body", "link"], opset_version=18, dynamo=True, external_data=False,
+                      output_names=["link"], opset_version=18, dynamo=True, external_data=False,
                       dynamic_shapes=dict(cells={0: cells}, adjacency={0: cells, 1: cells}, gap={0: cells, 1: cells}, links={0: links},
                                           u={0: links}, v={0: links}))
     import onnx
