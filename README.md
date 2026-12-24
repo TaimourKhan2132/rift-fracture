@@ -7,23 +7,112 @@ RIFT decides, at the moment of impact, how a game object breaks. A graph neural 
 
 The goal: breaks close to a physics-based reference, at roughly the cost of today's pre-broken tricks, on shapes the game has never seen.
 
-## Status
+## How it works
+
+```text
+shape (OBJ) --> 256 Voronoi cells --> cell graph --> RIFT network --> hold / break per link --> fragments
+                                                         ^
+                                     hit point + strength (2-12% broken off)
+```
+
+1. **Teacher labels (offline, slow).** [fracture-modes](https://github.com/sgsellan/fracture-modes) (Sellán et al., ACM TOG 2022) breaks each shape for 50 hits at six strengths, after about 111 s of precomputation per shape. Decisions D1–D5 in [`docs/decisions.md`](docs/decisions.md) fix its settings.
+2. **Cell graph.** Each shape is cut into 256 Voronoi cells. Cells are nodes, touching cells are linked, and each link gets a hold or break label from the teacher.
+3. **Network (fast).** Graph layers written as dense matrix multiplies (decision D4, so they run correctly on Unity Sentis' CPU backend), plus attention between all cells with a learned distance penalty. Inputs are geometry, the hit point and the requested strength only. Hit direction is not an input, because the teacher's breaks do not depend on it (decision D2).
+4. **Two-step decoder.** First mark the cells knocked loose from the main body, then join loose cells into pieces by their strongest average bond. Its two cutoffs are chosen on training families, never on validation.
+
+## Status (24 Dec 2026)
 
 - **Week-1 feasibility test** (27 Oct – 7 Nov 2026): passed, GO approved. [`docs/kill-test-log.md`](docs/kill-test-log.md)
-- **Phase 1, the RIFT-Arch dataset** (from 7 Nov): decisions D1–D5 accepted ([`docs/decisions.md`](docs/decisions.md)). Four workers per laptop generated the bulk of v2 between 29 Nov and 1 Dec. The final resume and recovery of the original wall #1144 brought the merged dataset to **2,000 shapes in 7 families**, each with 50 hits at six strengths on 256 cells. [Data log and recovery recipe](docs/data-log.md#recovery-of-the-original-wall-1144-5-dec).
-- How to run the generators: [`docs/run-dataset.md`](docs/run-dataset.md), [`docs/overnight-run.md`](docs/overnight-run.md).
-- **19 Dec 2026**. All 2,000 samples passed the v2 audit. The fixed-group and radius baselines have validation results on slabs. Arches and beams remain reserved for final evaluation. [Split, measurements and reproduction commands](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026).
-- **Phase 2 training pilot**. The graph network passed the two-impact check. Three models trained on 21,600 matched cases each. [Training instructions and measurements](docs/data-log.md#phase-2-training-pilot-19-dec-2026).
+- **Phase 1, the RIFT-Arch dataset:** done. **2,000 shapes in 7 families** (walls, L-corners, arches, slabs, beams, square and round pillars), each with 50 hits at six strengths on 256 cells: **600,000 labelled cases**. All 2,000 passed the v2 audit on 19 Dec. [Data log](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026)
+- **Phase 2, training:** in progress. The pilot (19 Dec), full-data GPU runs 1–3 (19–21 Dec) and an overnight queue of model variants (24 Dec) are logged in [`docs/data-log.md`](docs/data-log.md#overnight-gpu-queue-attention-a-two-step-decoder-and-hidden-family-tests-24-dec-2026).
+- **Unity demo:** scripts in [`unity/RiftDemo`](unity/RiftDemo/README.md) compile, and their core matches Python outside Unity. They have not been run inside Unity yet.
 
-## Setup (data generation)
+### Data split (v2-family-v1, fixed before any scoring)
 
-The teacher (the slow, accurate method the network learns to copy) is **fracture-modes** (Sellán et al., ACM TOG 2022).
+| Partition | Families | Shapes | Hit-strength cases |
+|---|---|---:|---:|
+| Train | Wall, L-corner, square pillar, round pillar | 1,200 | 360,000 |
+| Validation | Slab | 300 | 90,000 |
+| Test (sealed) | Arch, beam | 500 | 150,000 |
 
-- Repository: https://github.com/sgsellan/fracture-modes
-- Location: `third_party/fracture-modes` (not committed; cloned with `--recursive`)
-- Pinned commit: [`bdf5051`](https://github.com/sgsellan/fracture-modes/commit/bdf5051fb0d78d787f49fabbf75b54bbc6698b17) (20 Dec 2022, latest on their `main`)
+**Arches and beams are sealed: no model has been scored on them.** The scoring code refuses their IDs.
 
-Environment: `rift-teacher` (conda, Python 3.9, native Windows). Install steps and the reasons behind each pinned version: [`docs/setup-windows.md`](docs/setup-windows.md). Check an install with `python scripts/check_env.py`.
+### Results so far (validation slabs, 90,000 hits)
+
+Best model from the 24 Dec queue: graph network with attention, decoder cutoffs fixed beforehand. The baseline is the radius rule B2 (break off the cells nearest the hit until the requested share of volume is reached).
+
+| Method | ARI | Detached-volume IoU | Break-link F1 | Fragment-count MAE | Mean pieces |
+|---|---:|---:|---:|---:|---:|
+| Radius rule (B2) | 0.6353 | 0.5466 | 0.4831 | 5.29 | 3.01 |
+| Radius rule tuned on training families | 0.6378 | 0.5422 | 0.5316 | 4.89 | 3.68 |
+| **RIFT, attention, seed 2026** | **0.7004** | **0.6153** | **0.6946** | **4.88** | 12.11 |
+| RIFT, attention, seed 2027 | 0.6976 | 0.6128 | 0.6943 | 4.98 | 12.21 |
+
+95% intervals of RIFT (seed 2026) minus B2, resampling whole shapes: ARI +0.062 to +0.069, IoU +0.065 to +0.073, F1 +0.209 to +0.214. With one training family hidden at a time, RIFT beats the radius rule on every hidden family (ARI 0.59–0.70 against 0.34–0.65).
+
+Speed outside Unity, one CPU thread: about 5.3 ms per hit (features 0.5 ms, network 4.6 ms, grouping 0.2 ms).
+
+**Limits.** Slabs were looked at many times while comparing models, so only the sealed families can give a clean final number. RIFT still makes too many small pieces (12.1 per slab hit against the teacher's 7.9), and its fragment-count error only ties the tuned radius rule. All scores compare to one teacher run per shape, and the teacher agrees with a re-meshed copy of the same wall at only about 0.65–0.68 ARI, so scores near 1 are not expected. Unity timing is still open.
+
+## Repository map
+
+| Path | What it holds |
+|---|---|
+| `scripts/make_shapes.py`, `scripts/make_dataset.py` | Shape generator and teacher-labelled dataset generator |
+| `scripts/run_dataset.bat`, `scripts/dataset_control.py` | Long runs with pause, stop, backups and automatic restart |
+| `scripts/audit_v2.py`, `scripts/validate_rules.py` | Release audit, family split, radius and fixed-group baselines |
+| `scripts/train_pilot.py`, `scripts/train_full.py` | Phase 2 pilot and full-data training (MLP and GNN) |
+| `scripts/night_train.py`, `scripts/night_model.py`, `scripts/night_score.py` | Overnight queue of model variants and the two-step decoder |
+| `scripts/export_unity.py`, `scripts/check_unity_core.py` | ONNX export for Unity and a C#-against-Python check |
+| `scripts/check_env.py` | Teacher environment check (must pass 20/20) |
+| `scripts/test_*.py` | Unit tests: split, graph reconstruction, metrics, symmetry, GPU scorer |
+| `unity/RiftDemo`, `unity/SentisTest` | Unity demo scripts and the Sentis backend smoke test |
+| `docs/` | Decisions, kill-test log, data log, run guides, setup |
+
+`data/`, `outputs/`, checkpoints and model files are never committed.
+
+## Running it
+
+All commands run from the repo root on native Windows. Two environments are kept apart and talk only through files on disk.
+
+**Teacher environment** (`rift-teacher`: conda, Python 3.9, pinned versions). Install steps and the reason for each pin: [`docs/setup-windows.md`](docs/setup-windows.md). fracture-modes is cloned with `--recursive` into `third_party/fracture-modes` (not committed) at pinned commit [`bdf5051`](https://github.com/sgsellan/fracture-modes/commit/bdf5051fb0d78d787f49fabbf75b54bbc6698b17).
+
+```bat
+conda activate rift-teacher
+python scripts\check_env.py
+python scripts\make_shapes.py --ids 0-1999 --no-pictures
+scripts\run_dataset.bat --ids 0-999 --workers 4 --until 07:30
+```
+
+Long runs, pausing, backups and splitting IDs across two laptops: [`docs/run-dataset.md`](docs/run-dataset.md) and [`docs/overnight-run.md`](docs/overnight-run.md).
+
+**Audit and baselines** (`rift-train`, with the merged dataset present):
+
+```bat
+conda activate rift-train
+python -m unittest discover -s scripts -v
+python scripts\audit_v2.py
+python scripts\validate_rules.py
+```
+
+**Training** (CUDA). Full-data runs use `rift-train-gpu`; the overnight queue uses the local `.venv`:
+
+```bat
+python scripts\train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 12 --every 2 --out phase2_run3
+Run_RIFT_Night.cmd
+python scripts\night_score.py score outputs\night\b10_attention --outline link --cut .25 --join .25
+```
+
+`Run_RIFT_Night.cmd` trains every job in `outputs/night/jobs.jsonl` and stops by itself at 09:30. A job holds settings only; the script never runs code from the queue.
+
+**Unity export** (the check needs `onnxruntime` and `dotnet`):
+
+```bat
+python scripts\export_unity.py --model outputs\night\h_wall_att\model.pt --ids 12,20,28,43,59,103
+python scripts\check_unity_core.py --model outputs\night\h_wall_att\model.pt
+```
+
+Then follow [`unity/RiftDemo/README.md`](unity/RiftDemo/README.md).
 
 ## Licence and credits
 
