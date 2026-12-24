@@ -48,7 +48,7 @@ namespace Rift
     /// Everything the network reads for one hit. Same numbers as NightModel.forward in night_model.py.
     public class Inputs
     {
-        public const int CellFeatures = 7, LinkFeatures = 11;
+        public const int CellFeatures = 9, LinkFeatures = 11;
         public float[] Cell, Adjacency, Link;
 
         public Inputs(CellGraph g, float hx, float hy, float hz, float strength)
@@ -83,6 +83,16 @@ namespace Rift
                 rank[3 * i + 2] = 1f / (1f + (float)Math.Exp(4 * ratio));
             }
 
+            // How much of each cell's surface touches a neighbour, and how many neighbours it has.
+            // After a hit the cells beside the hole lose neighbours, so the network can see the damage.
+            var touching = new float[n];
+            var degree = new int[n];
+            for (int e = 0; e < g.L; e++)
+            {
+                touching[g.U[e]] += g.Area[e]; touching[g.V[e]] += g.Area[e];
+                degree[g.U[e]]++; degree[g.V[e]]++;
+            }
+
             Cell = new float[n * CellFeatures];
             for (int i = 0; i < n; i++)
             {
@@ -92,12 +102,12 @@ namespace Rift
                 Cell[k + 2] = distance[i] / width / 10;
                 Cell[k + 3] = power;
                 Array.Copy(rank, 3 * i, Cell, k + 4, 3);
+                Cell[k + 7] = touching[i] / (float)Math.Pow(g.Volume[i], 2.0 / 3.0) / 5;
+                Cell[k + 8] = degree[i] / 12f;
             }
 
             // Row i averages over the neighbours of cell i.
             Adjacency = new float[n * n];
-            var degree = new int[n];
-            for (int e = 0; e < g.L; e++) { degree[g.U[e]]++; degree[g.V[e]]++; }
             for (int e = 0; e < g.L; e++)
             {
                 int u = g.U[e], v = g.V[e];

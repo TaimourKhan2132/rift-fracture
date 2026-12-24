@@ -2,11 +2,12 @@
 
 Needs the .NET SDK (dotnet) and onnxruntime. For every test hit it checks the features, the
 network's answer through ONNX, the final pieces, and the radius rule.
-    python scripts/check_unity_core.py --model outputs/night/b06_rule_nodir_body/model.pt
+    python scripts/check_unity_core.py --model outputs/night/b08_rule_nodir_body_geo_pool/model.pt
 """
 import argparse
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ import torch
 from audit_v2 import DATA, ROOT
 from export_unity import DECODE, export_model, load
 from fracture_metrics import fragments
-from night_train import Data
+from night_score import group_loose
 from validate_rules import radius_groups
 
 # No packages are needed, so the project lists no package sources and builds offline.
@@ -33,43 +34,26 @@ class Program {
     var g = new CellGraph { Xyz = F(t[0]), Volume = F(t[1]), U = I(t[2]), V = I(t[3]), Area = F(t[4]) };
     g.N = g.Volume.Length; g.L = g.U.Length; g.Original = Enumerable.Range(0, g.N).ToArray();
     using var o = new StreamWriter(a[2]);
+    double ms = 0; int timed = 0; var w = new System.Diagnostics.Stopwatch();
     for (int k = 5; k < t.Length; k++) {
       var h = F(t[k].Split('|')[0]);
       if (a[0] == "features") {
-        var x = new Inputs(g, h[0], h[1], h[2], h[3]);
+        w.Restart(); var x = new Inputs(g, h[0], h[1], h[2], h[3]);
+        if (k > 24) { ms += w.Elapsed.TotalMilliseconds; timed++; }   // skip warm-up
         o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Link));
         o.WriteLine(string.Join(" ", Fragments.FromRadius(g, h[0], h[1], h[2], h[3])));
       } else {
         var p = t[k].Split('|'); var d = F(p[3]);
-        var w = System.Diagnostics.Stopwatch.StartNew();
-        o.WriteLine(string.Join(" ", Fragments.FromNetwork(g, F(p[1]), F(p[2]), d[0], d[1], d[2])));
+        var b = F(p[1]); var l = F(p[2]);
+        w.Restart(); var r = Fragments.FromNetwork(g, b, l, d[0], d[1], d[2]);
+        if (k > 24) { ms += w.Elapsed.TotalMilliseconds; timed++; }
+        o.WriteLine(string.Join(" ", r));
       }
     }
+    Console.WriteLine((ms / timed).ToString(CultureInfo.InvariantCulture));
   }
 }
 """
-
-
-def python_fragments(links, body, link, area, volume, body_cutoff, join, pos_weight):
-    """The decoder in plain Python: outline of the hole first, then average-linkage grouping."""
-    u, v = links.T
-    loose = body > np.log(body_cutoff / (1 - body_cutoff))
-    hold = np.log(pos_weight) - link
-    group = np.arange(len(volume))
-    while True:
-        a, b = group[u], group[v]
-        use = loose[u] & loose[v] & (a != b)
-        if not use.any():
-            break
-        key = np.minimum(a, b)[use] * 1000 + np.maximum(a, b)[use]
-        names, inverse = np.unique(key, return_inverse=True)
-        mean = np.bincount(inverse, hold[use] * area[use]) / np.bincount(inverse, area[use])
-        if mean.max() <= join:
-            break
-        best = names[mean.argmax()]
-        group[group == best % 1000] = best // 1000
-    cut = (loose[u] != loose[v]) | (loose[u] & loose[v] & (group[u] != group[v]))
-    return fragments(links, cut[None], volume)[0]
 
 
 def main():
@@ -89,11 +73,16 @@ def main():
 
         def csharp(mode, lines):
             (tmp / "in.txt").write_text("\n".join(lines))
-            subprocess.run(["dotnet", tmp / "bin/app.dll", mode, tmp / "in.txt", tmp / "out.txt"], check=True)
+            done = subprocess.run(["dotnet", tmp / "bin/app.dll", mode, tmp / "in.txt", tmp / "out.txt"], check=True,
+                                  capture_output=True, text=True)
+            times.setdefault(mode, []).append(float(done.stdout))
             return (tmp / "out.txt").read_text().splitlines()
 
         export_model(demo, tmp / "m.onnx")
-        net = onnxruntime.InferenceSession(tmp / "m.onnx")
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 1
+        net = onnxruntime.InferenceSession(tmp / "m.onnx", options)
+        times = {}
         worst, hits_checked, same, rule_same = 0., 0, 0, 0
         for shape_id in map(int, args.ids.split(",")):
             with np.load(DATA / "samples_v2" / f"{shape_id:05d}.npz") as d:
@@ -106,18 +95,20 @@ def main():
             nums = lambda s, *shape: np.array(s.split(), np.float32).reshape(shape)
             rule = radius_groups(xyz, volume.astype(float), hits, strength)
             answers = []
-            data = Data.__new__(Data)                 # the training code's own graph, for one shape
-            data.device = "cpu"
             g = dict(xyz=torch.tensor(xyz)[None], volume=torch.tensor(volume)[None], links=torch.tensor(links).long()[None],
                      area=torch.tensor(area)[None], mask=torch.ones(1, len(links), dtype=torch.bool),
                      area_mean=torch.tensor(area).mean()[None])
             adj = np.zeros((len(xyz),) * 2, np.float32)
             adj[links[:, 0], links[:, 1]] = adj[links[:, 1], links[:, 0]] = 1
+            touching = np.bincount(links.ravel(), np.repeat(area, 2), len(xyz))
+            g["geo"] = torch.tensor(np.stack((touching / volume ** (2 / 3) / 5, adj.sum(1) / 12), -1).astype(np.float32))[None]
             g["adj"] = torch.tensor(adj / adj.sum(1, keepdims=True))[None]
             for k, (h, s) in enumerate(cases):
-                cell, near, link = nums(got[4*k], -1, 7), nums(got[4*k+1], len(xyz), len(xyz)), nums(got[4*k+2], -1, 11)
+                cell, near, link = nums(got[4*k], -1, 9), nums(got[4*k+1], len(xyz), len(xyz)), nums(got[4*k+2], -1, 11)
+                start = time.perf_counter()
                 body, broke = net.run(None, dict(cells=cell, adjacency=near, links=link, u=links[:, 0].astype(np.int64),
                                                  v=links[:, 1].astype(np.int64)))
+                times.setdefault("network", []).append(1000 * (time.perf_counter() - start))
                 with torch.no_grad():
                     want = model(g, torch.tensor(hits[h])[None, None], torch.tensor(strength[s])[None, None])
                 worst = max(worst, np.abs(want["body"][0, 0].numpy() - body).max(), np.abs(want["link"][0, 0].numpy() - broke).max())
@@ -129,11 +120,14 @@ def main():
             pieces = csharp("group", head + [text(np.append(hits[h], strength[s])) + f"|{text(b)}|{text(l)}|{tail}"
                                              for (h, s), (b, l) in zip(cases, answers)])
             for line, (b, l) in zip(pieces, answers):
-                want = python_fragments(links, b, l, area, volume.astype(float), DECODE["bodyCutoff"], DECODE["join"],
-                                        model.cfg["pos_weight"])
+                loose = b > np.log(DECODE["bodyCutoff"] / (1 - DECODE["bodyCutoff"]))
+                cut = group_loose(links.astype(int), loose, np.log(model.cfg["pos_weight"]) - l, area, [DECODE["join"]])[0]
+                want = fragments(links, cut[None], volume.astype(float))[0]
                 same += np.array_equal(want, np.array(line.split(), int))
             hits_checked += len(cases)
     print(f"{hits_checked} hits: largest logit difference {worst:.1e}, same pieces {same}, same radius rule {rule_same}")
+    print("Average ms per hit on this CPU, one thread: " +
+          ", ".join(f"{k} {np.mean(v):.2f}" for k, v in times.items()) + " (not Unity timings)")
     if worst > 1e-2 or same < hits_checked or rule_same < hits_checked:
         raise SystemExit("C# and Python disagree")
 

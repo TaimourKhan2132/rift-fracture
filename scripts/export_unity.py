@@ -1,6 +1,6 @@
 """Write everything the Unity demo needs: the network as ONNX, and objects as piece meshes.
 
-    python scripts/export_unity.py --model outputs/night/b06_rule_nodir_body/model.pt --ids 103,59
+    python scripts/export_unity.py --model outputs/night/b08_rule_nodir_body_geo_pool/model.pt --ids 103,59
 
 The network is exported without its feature code (RiftCore.cs computes the inputs), so only matrix
 multiplies, additions, ReLU and Gather remain. Decision D4: no scatter operations.
@@ -28,7 +28,7 @@ class DemoModel(nn.Module):
     def __init__(self, model):
         super().__init__()
         cfg = model.cfg
-        allowed = dict(rule=True, direction="none", geo=False, elastic=False, pool=False, attention=False)
+        allowed = dict(rule=True, direction="none", geo=True, elastic=False, pool=True, attention=False)
         for key, value in allowed.items():
             if cfg[key] != value:
                 raise ValueError(f"the Unity demo expects {key}={value}")
@@ -36,8 +36,10 @@ class DemoModel(nn.Module):
 
     def forward(self, cells, adjacency, links, u, v):
         x = torch.relu(self.encode(cells))
+        share = cells[:, :1] / cells[:, :1].sum(0, keepdim=True)      # share of the object's volume
         for layer in self.layers:
-            x = x + torch.relu(layer(torch.cat((x, adjacency @ x), dim=-1)))
+            whole = (x * share).sum(0, keepdim=True).expand_as(x)     # one summary for every cell
+            x = x + torch.relu(layer(torch.cat((x, adjacency @ x, whole), dim=-1)))
         a, b = x[u], x[v]
         joined = torch.cat(((a + b) / 2, (a - b).abs(), links), dim=-1)
         return self.body(x).squeeze(-1), self.head(joined).squeeze(-1)
@@ -52,7 +54,7 @@ def load(path):
 
 def export_model(demo, path):
     n, l = 8, 12
-    example = (torch.rand(n, 7), torch.rand(n, n), torch.rand(l, 11),
+    example = (torch.rand(n, 9), torch.rand(n, n), torch.rand(l, 11),
                torch.randint(0, n, (l,)), torch.randint(0, n, (l,)))
     cells, links = torch.export.Dim("cells", min=2, max=256), torch.export.Dim("links", min=2, max=4096)
     torch.onnx.export(demo, example, str(path), input_names=["cells", "adjacency", "links", "u", "v"],
