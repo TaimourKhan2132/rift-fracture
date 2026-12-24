@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="RIFT pipeline: shape, 256 Voronoi cells, cell graph, graph network with attention, two-step decoder, fragments. Hit point and strength feed the network. fracture-modes provides training labels offline.">
+  <style>
+    text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, Menlo, monospace; }
+    .box { fill: #141418; stroke: #26262c; }
+    .hi { fill: none; stroke: #c8ff2e; stroke-width: 2; opacity: 0; animation: hi 7.2s infinite; }
+    .k { font-size: 15px; font-weight: 700; letter-spacing: 2px; fill: #f4f4f5; }
+    .v { font-size: 13px; fill: #8a8a93; }
+    .lab { font-size: 13px; letter-spacing: 3px; fill: #c8ff2e; font-weight: 700; }
+    .wire { stroke: #3a3a42; stroke-width: 2; }
+    .pk { fill: #c8ff2e; animation: run 7.2s linear infinite; }
+    .tw { stroke: #ff5c72; stroke-width: 2; stroke-dasharray: 5 6; fill: none; animation: dash 1.2s linear infinite; }
+    .tk { font-size: 13px; fill: #ff5c72; }
+    .in { font-size: 13px; fill: #8a8a93; }
+    @keyframes run { from { transform: translateX(0); } to { transform: translateX(1000px); } }
+    @keyframes dash { to { stroke-dashoffset: -22; } }
+    @keyframes hi { 0%,100% { opacity: 0; } 4%,12% { opacity: 1; } 18% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .pk, .tw, .hi { animation: none; } }
+  </style>
+  <rect width="1200" height="300" rx="20" fill="#0c0c0e"/>
+  <rect x="0.5" y="0.5" width="1199" height="299" rx="20" fill="none" stroke="#26262c"/>
+  <text class="mono lab" x="48" y="46">// PIPELINE</text>
+  <line class="wire" x1="128.0" y1="150" x2="1068.0" y2="150"/>
+  <rect class="box" x="48" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 0.0s" x="48" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="66" y="146">SHAPE</text>
+  <text class="mono v" x="66" y="170">OBJ mesh</text>
+  <rect class="box" x="236" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 1.2s" x="236" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="254" y="146">CELLS</text>
+  <text class="mono v" x="254" y="170">256 Voronoi</text>
+  <rect class="box" x="424" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 2.4s" x="424" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="442" y="146">GRAPH</text>
+  <text class="mono v" x="442" y="170">cells + links</text>
+  <rect class="box" x="612" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 3.6s" x="612" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="630" y="146">NETWORK</text>
+  <text class="mono v" x="630" y="170">graph + attention</text>
+  <rect class="box" x="800" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 4.8s" x="800" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="818" y="146">DECODER</text>
+  <text class="mono v" x="818" y="170">two-step</text>
+  <rect class="box" x="988" y="110" width="160" height="80" rx="12"/>
+  <rect class="hi" style="animation-delay: 6.0s" x="988" y="110" width="160" height="80" rx="12"/>
+  <text class="mono k" x="1006" y="146">PIECES</text>
+  <text class="mono v" x="1006" y="170">fragments</text>
+  <line class="wire" x1="692.0" y1="76" x2="692.0" y2="110"/>
+  <text class="mono in" x="692.0" y="66" text-anchor="middle">hit point + strength (2–12%)</text>
+  <path class="tw" d="M504.0 190 V240 H692.0 V190"/>
+  <text class="mono tk" x="598.0" y="262" text-anchor="middle">training labels: fracture-modes, offline (~111 s per shape)</text>
+</svg>

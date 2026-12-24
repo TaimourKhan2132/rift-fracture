@@ -1,0 +1,312 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480" role="img" aria-label="Illustration of how RIFT works: an object pre-cut into cells, a hit, each link between cells classified as hold or break, and the broken-off fragments separating. Illustration only, not model output.">
+  <style>
+    text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+    .cell { fill: #141418; stroke: #2e2e36; stroke-width: 1.2; }
+    .link { stroke: #5a5a64; stroke-width: 1; opacity: 0; animation: links 10s infinite; }
+    .linkx { animation: linkx 10s infinite; }
+    .node { fill: #8a8a93; opacity: 0; animation: links 10s infinite; }
+    .brk { stroke: #ff5c72; stroke-width: 2.4; stroke-linecap: round; opacity: 0; animation: brk 10s infinite; }
+    .hold { stroke: #c8ff2e; stroke-width: 2; stroke-linecap: round; opacity: 0; animation: hold 10s infinite; }
+    .ring { fill: none; stroke: #ff5c72; stroke-width: 2.5; opacity: 0; transform-box: fill-box; transform-origin: center; animation: ring 10s infinite; }
+    .dot { fill: #ff5c72; opacity: 0; animation: dot 10s infinite; }
+    .frag { transform-box: fill-box; transform-origin: center; }
+    .frag .cell { animation: tint 10s infinite; }
+    .step { font-size: 15px; font-weight: 600; fill: #4a4a52; font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; }
+    .s1 { animation: s1 10s infinite; } .s2 { animation: s2 10s infinite; }
+    .s3 { animation: s3 10s infinite; } .s4 { animation: s4 10s infinite; }
+    .title { font-size: 14px; font-weight: 700; letter-spacing: 3px; fill: #c8ff2e; font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; }
+    .note { font-size: 12px; fill: #5a5a64; }
+    @keyframes links { 0%,4% { opacity: 0; } 12%,82% { opacity: .55; } 92%,100% { opacity: 0; } }
+    @keyframes dot { 0%,18% { opacity: 0; } 21%,82% { opacity: 1; } 92%,100% { opacity: 0; } }
+    @keyframes ring { 0%,18% { opacity: 0; transform: scale(.2); } 20% { opacity: 1; } 30% { opacity: 0; transform: scale(3); } 100% { opacity: 0; transform: scale(3); } }
+    @keyframes brk { 0%,30% { opacity: 0; } 34%,45% { opacity: 1; } 49%,100% { opacity: 0; } }
+    @keyframes linkx { 0%,4% { opacity: 0; } 12%,31% { opacity: .55; } 34%,100% { opacity: 0; } }
+    @keyframes hold { 0%,30% { opacity: 0; } 36%,82% { opacity: .9; } 92%,100% { opacity: 0; } }
+    @keyframes tint { 0%,46% { fill: #141418; } 54%,84% { fill: #26300c; } 94%,100% { fill: #141418; } }
+    @keyframes s1 { 0%,2% { fill: #4a4a52; } 5%,17% { fill: #f4f4f5; } 20%,100% { fill: #4a4a52; } }
+    @keyframes s2 { 0%,17% { fill: #4a4a52; } 20%,29% { fill: #ff5c72; } 32%,100% { fill: #4a4a52; } }
+    @keyframes s3 { 0%,29% { fill: #4a4a52; } 32%,47% { fill: #ff5c72; } 50%,100% { fill: #4a4a52; } }
+    @keyframes s4 { 0%,47% { fill: #4a4a52; } 50%,84% { fill: #c8ff2e; } 90%,100% { fill: #4a4a52; } }
+
+    @keyframes f0 { 0%,49% { transform: translate(0,0) rotate(0deg); } 62%,84% { transform: translate(-33.6px,-4.9px) rotate(-6deg); } 94%,100% { transform: translate(0,0) rotate(0deg); } }
+    .f0 { animation: f0 10s cubic-bezier(.2,.7,.2,1) infinite; }
+    @keyframes f1 { 0%,49% { transform: translate(0,0) rotate(0deg); } 62%,84% { transform: translate(21.3px,-26.5px) rotate(5deg); } 94%,100% { transform: translate(0,0) rotate(0deg); } }
+    .f1 { animation: f1 10s cubic-bezier(.2,.7,.2,1) infinite; }
+    @keyframes f2 { 0%,49% { transform: translate(0,0) rotate(0deg); } 62%,84% { transform: translate(32.7px,9.4px) rotate(-4deg); } 94%,100% { transform: translate(0,0) rotate(0deg); } }
+    .f2 { animation: f2 10s cubic-bezier(.2,.7,.2,1) infinite; }
+    @keyframes f3 { 0%,49% { transform: translate(0,0) rotate(0deg); } 62%,84% { transform: translate(-14.9px,30.6px) rotate(7deg); } 94%,100% { transform: translate(0,0) rotate(0deg); } }
+    .f3 { animation: f3 10s cubic-bezier(.2,.7,.2,1) infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .link, .linkx, .node, .brk, .hold, .ring, .dot, .frag, .frag .cell, .s1, .s2, .s3, .s4 { animation: none; }
+      .link, .node { opacity: .55; } .hold, .dot, .brk { opacity: 1; } .linkx { opacity: 0; }
+    }
+  </style>
+  <rect width="800" height="480" rx="18" fill="#0c0c0e"/>
+  <rect x="0.5" y="0.5" width="799" height="479" rx="18" fill="none" stroke="#26262c"/>
+  <text class="title" x="60" y="40">// HOW RIFT DECIDES A BREAK</text>
+
+  <g>
+    <polygon class="cell" points="60.0,60.0 135.1,60.0 146.4,93.3 121.9,138.7 60.0,138.5"/>
+    <polygon class="cell" points="135.1,60.0 230.4,60.0 198.0,120.0 146.4,93.3"/>
+    <polygon class="cell" points="230.4,60.0 266.7,60.0 268.3,104.0 207.1,144.2 198.0,120.0"/>
+    <polygon class="cell" points="266.7,60.0 352.4,60.0 359.7,117.6 354.9,125.2 283.1,127.6 268.3,104.0"/>
+    <polygon class="cell" points="584.1,60.0 681.4,60.0 677.4,100.2 656.6,139.5 582.2,96.3"/>
+    <polygon class="cell" points="681.4,60.0 740.0,60.0 740.0,128.8 677.4,100.2"/>
+    <polygon class="cell" points="60.0,152.9 60.0,138.5 121.9,138.7 148.4,179.8 139.7,210.1"/>
+    <polygon class="cell" points="148.4,179.8 121.9,138.7 146.4,93.3 198.0,120.0 207.1,144.2 207.3,147.8"/>
+    <polygon class="cell" points="207.3,147.8 207.1,144.2 268.3,104.0 283.1,127.6 259.6,181.1 236.4,176.6"/>
+    <polygon class="cell" points="577.9,182.3 574.4,106.2 582.2,96.3 656.6,139.5 656.6,152.1 642.9,167.7 579.2,183.0"/>
+    <polygon class="cell" points="740.0,128.8 740.0,193.2 656.6,152.1 656.6,139.5 677.4,100.2"/>
+    <polygon class="cell" points="60.0,221.1 60.0,152.9 139.7,210.1 138.8,224.1"/>
+    <polygon class="cell" points="138.8,224.1 139.7,210.1 148.4,179.8 207.3,147.8 236.4,176.6 200.7,230.3 142.1,229.7"/>
+    <polygon class="cell" points="200.7,230.3 236.4,176.6 259.6,181.1 280.4,198.5 280.9,229.9 232.3,268.1"/>
+    <polygon class="cell" points="598.3,263.1 590.1,247.7 579.2,183.0 642.9,167.7 651.3,224.4"/>
+    <polygon class="cell" points="740.0,193.2 740.0,207.6 682.5,240.7 651.3,224.4 642.9,167.7 656.6,152.1"/>
+    <polygon class="cell" points="60.0,311.4 60.0,221.1 138.8,224.1 142.1,229.7 137.0,283.9"/>
+    <polygon class="cell" points="145.8,292.8 137.0,283.9 142.1,229.7 200.7,230.3 232.3,268.1 227.9,309.3 213.6,323.7"/>
+    <polygon class="cell" points="227.9,309.3 232.3,268.1 280.9,229.9 302.9,252.6 301.4,294.1 288.7,310.7"/>
+    <polygon class="cell" points="301.4,294.1 302.9,252.6 364.8,246.5 377.6,296.4 375.9,297.7"/>
+    <polygon class="cell" points="529.6,303.4 511.5,284.1 507.1,230.9 590.1,247.7 598.3,263.1 597.6,277.8 592.2,284.2"/>
+    <polygon class="cell" points="597.6,277.8 598.3,263.1 651.3,224.4 682.5,240.7 679.9,284.4 661.9,298.0"/>
+    <polygon class="cell" points="740.0,207.6 740.0,298.9 679.9,284.4 682.5,240.7"/>
+    <polygon class="cell" points="131.6,360.0 60.0,360.0 60.0,311.4 137.0,283.9 145.8,292.8"/>
+    <polygon class="cell" points="212.8,360.0 131.6,360.0 145.8,292.8 213.6,323.7"/>
+    <polygon class="cell" points="316.8,360.0 212.8,360.0 213.6,323.7 227.9,309.3 288.7,310.7"/>
+    <polygon class="cell" points="339.1,360.0 316.8,360.0 288.7,310.7 301.4,294.1 375.9,297.7"/>
+    <polygon class="cell" points="440.2,360.0 339.1,360.0 375.9,297.7 377.6,296.4 423.3,309.1"/>
+    <polygon class="cell" points="517.9,360.0 440.2,360.0 423.3,309.1 438.8,291.6 511.5,284.1 529.6,303.4"/>
+    <polygon class="cell" points="606.5,360.0 517.9,360.0 529.6,303.4 592.2,284.2"/>
+    <polygon class="cell" points="667.2,360.0 606.5,360.0 592.2,284.2 597.6,277.8 661.9,298.0"/>
+    <polygon class="cell" points="740.0,298.9 740.0,360.0 667.2,360.0 661.9,298.0 679.9,284.4"/>
+    <line class="link" x1="98.8" y1="97.9" x2="182.3" y2="82.2"/>
+    <line class="link" x1="98.8" y1="97.9" x2="108.8" y2="165.6"/>
+    <line class="link" x1="98.8" y1="97.9" x2="162.5" y2="136.7"/>
+    <line class="link" x1="182.3" y1="82.2" x2="235.4" y2="97.5"/>
+    <line class="link" x1="182.3" y1="82.2" x2="162.5" y2="136.7"/>
+    <line class="link" x1="235.4" y1="97.5" x2="312.9" y2="92.8"/>
+    <line class="link" x1="235.4" y1="97.5" x2="162.5" y2="136.7"/>
+    <line class="link" x1="235.4" y1="97.5" x2="248.9" y2="144.5"/>
+    <line class="link" x1="312.9" y1="92.8" x2="248.9" y2="144.5"/>
+    <line class="link" x1="634.4" y1="90.3" x2="712.2" y2="88.2"/>
+    <line class="link" x1="634.4" y1="90.3" x2="608.2" y2="143.4"/>
+    <line class="link" x1="634.4" y1="90.3" x2="702.4" y2="144.7"/>
+    <line class="link" x1="712.2" y1="88.2" x2="702.4" y2="144.7"/>
+    <line class="link" x1="108.8" y1="165.6" x2="162.5" y2="136.7"/>
+    <line class="link" x1="108.8" y1="165.6" x2="91.0" y2="198.7"/>
+    <line class="link" x1="108.8" y1="165.6" x2="185.5" y2="194.0"/>
+    <line class="link" x1="162.5" y1="136.7" x2="248.9" y2="144.5"/>
+    <line class="link" x1="162.5" y1="136.7" x2="185.5" y2="194.0"/>
+    <line class="link" x1="248.9" y1="144.5" x2="185.5" y2="194.0"/>
+    <line class="link" x1="248.9" y1="144.5" x2="243.5" y2="220.0"/>
+    <line class="link" x1="608.2" y1="143.4" x2="702.4" y2="144.7"/>
+    <line class="link" x1="608.2" y1="143.4" x2="614.9" y2="210.7"/>
+    <line class="link" x1="608.2" y1="143.4" x2="684.9" y2="197.9"/>
+    <line class="link" x1="702.4" y1="144.7" x2="684.9" y2="197.9"/>
+    <line class="link" x1="91.0" y1="198.7" x2="185.5" y2="194.0"/>
+    <line class="link" x1="91.0" y1="198.7" x2="97.0" y2="260.1"/>
+    <line class="link" x1="185.5" y1="194.0" x2="243.5" y2="220.0"/>
+    <line class="link" x1="185.5" y1="194.0" x2="97.0" y2="260.1"/>
+    <line class="link" x1="185.5" y1="194.0" x2="185.1" y2="272.1"/>
+    <line class="link" x1="243.5" y1="220.0" x2="185.1" y2="272.1"/>
+    <line class="link" x1="243.5" y1="220.0" x2="268.3" y2="277.1"/>
+    <line class="link" x1="614.9" y1="210.7" x2="684.9" y2="197.9"/>
+    <line class="link" x1="614.9" y1="210.7" x2="548.9" y2="266.6"/>
+    <line class="link" x1="614.9" y1="210.7" x2="645.9" y2="263.2"/>
+    <line class="link" x1="684.9" y1="197.9" x2="645.9" y2="263.2"/>
+    <line class="link" x1="684.9" y1="197.9" x2="714.1" y2="257.7"/>
+    <line class="link" x1="97.0" y1="260.1" x2="185.1" y2="272.1"/>
+    <line class="link" x1="97.0" y1="260.1" x2="102.6" y2="326.9"/>
+    <line class="link" x1="185.1" y1="272.1" x2="268.3" y2="277.1"/>
+    <line class="link" x1="185.1" y1="272.1" x2="102.6" y2="326.9"/>
+    <line class="link" x1="185.1" y1="272.1" x2="172.0" y2="333.8"/>
+    <line class="link" x1="185.1" y1="272.1" x2="259.1" y2="336.8"/>
+    <line class="link" x1="268.3" y1="277.1" x2="338.1" y2="273.5"/>
+    <line class="link" x1="268.3" y1="277.1" x2="259.1" y2="336.8"/>
+    <line class="link" x1="268.3" y1="277.1" x2="329.4" y2="322.1"/>
+    <line class="link" x1="338.1" y1="273.5" x2="329.4" y2="322.1"/>
+    <line class="link" x1="338.1" y1="273.5" x2="392.4" y2="334.5"/>
+    <line class="link" x1="548.9" y1="266.6" x2="645.9" y2="263.2"/>
+    <line class="link" x1="548.9" y1="266.6" x2="478.2" y2="323.1"/>
+    <line class="link" x1="548.9" y1="266.6" x2="563.7" y2="328.5"/>
+    <line class="link" x1="548.9" y1="266.6" x2="630.1" y2="322.7"/>
+    <line class="link" x1="645.9" y1="263.2" x2="714.1" y2="257.7"/>
+    <line class="link" x1="645.9" y1="263.2" x2="630.1" y2="322.7"/>
+    <line class="link" x1="645.9" y1="263.2" x2="701.3" y2="325.2"/>
+    <line class="link" x1="714.1" y1="257.7" x2="701.3" y2="325.2"/>
+    <line class="link" x1="102.6" y1="326.9" x2="172.0" y2="333.8"/>
+    <line class="link" x1="172.0" y1="333.8" x2="259.1" y2="336.8"/>
+    <line class="link" x1="259.1" y1="336.8" x2="329.4" y2="322.1"/>
+    <line class="link" x1="329.4" y1="322.1" x2="392.4" y2="334.5"/>
+    <line class="link" x1="392.4" y1="334.5" x2="478.2" y2="323.1"/>
+    <line class="link" x1="478.2" y1="323.1" x2="563.7" y2="328.5"/>
+    <line class="link" x1="563.7" y1="328.5" x2="630.1" y2="322.7"/>
+    <line class="link" x1="630.1" y1="322.7" x2="701.3" y2="325.2"/>
+    <circle class="node" cx="98.8" cy="97.9" r="2.6"/>
+    <circle class="node" cx="182.3" cy="82.2" r="2.6"/>
+    <circle class="node" cx="235.4" cy="97.5" r="2.6"/>
+    <circle class="node" cx="312.9" cy="92.8" r="2.6"/>
+    <circle class="node" cx="634.4" cy="90.3" r="2.6"/>
+    <circle class="node" cx="712.2" cy="88.2" r="2.6"/>
+    <circle class="node" cx="108.8" cy="165.6" r="2.6"/>
+    <circle class="node" cx="162.5" cy="136.7" r="2.6"/>
+    <circle class="node" cx="248.9" cy="144.5" r="2.6"/>
+    <circle class="node" cx="608.2" cy="143.4" r="2.6"/>
+    <circle class="node" cx="702.4" cy="144.7" r="2.6"/>
+    <circle class="node" cx="91.0" cy="198.7" r="2.6"/>
+    <circle class="node" cx="185.5" cy="194.0" r="2.6"/>
+    <circle class="node" cx="243.5" cy="220.0" r="2.6"/>
+    <circle class="node" cx="614.9" cy="210.7" r="2.6"/>
+    <circle class="node" cx="684.9" cy="197.9" r="2.6"/>
+    <circle class="node" cx="97.0" cy="260.1" r="2.6"/>
+    <circle class="node" cx="185.1" cy="272.1" r="2.6"/>
+    <circle class="node" cx="268.3" cy="277.1" r="2.6"/>
+    <circle class="node" cx="338.1" cy="273.5" r="2.6"/>
+    <circle class="node" cx="548.9" cy="266.6" r="2.6"/>
+    <circle class="node" cx="645.9" cy="263.2" r="2.6"/>
+    <circle class="node" cx="714.1" cy="257.7" r="2.6"/>
+    <circle class="node" cx="102.6" cy="326.9" r="2.6"/>
+    <circle class="node" cx="172.0" cy="333.8" r="2.6"/>
+    <circle class="node" cx="259.1" cy="336.8" r="2.6"/>
+    <circle class="node" cx="329.4" cy="322.1" r="2.6"/>
+    <circle class="node" cx="392.4" cy="334.5" r="2.6"/>
+    <circle class="node" cx="478.2" cy="323.1" r="2.6"/>
+    <circle class="node" cx="563.7" cy="328.5" r="2.6"/>
+    <circle class="node" cx="630.1" cy="322.7" r="2.6"/>
+    <circle class="node" cx="701.3" cy="325.2" r="2.6"/>
+  </g>
+  <g>
+    <line class="link linkx" x1="312.9" y1="92.8" x2="400.8" y2="93.5"/>
+    <line class="link linkx" x1="312.9" y1="92.8" x2="308.0" y2="158.6"/>
+    <line class="link linkx" x1="312.9" y1="92.8" x2="391.6" y2="159.9"/>
+    <line class="link linkx" x1="400.8" y1="93.5" x2="470.2" y2="87.0"/>
+    <line class="link linkx" x1="400.8" y1="93.5" x2="482.2" y2="151.8"/>
+    <line class="link linkx" x1="470.2" y1="87.0" x2="482.2" y2="151.8"/>
+    <line class="link linkx" x1="540.0" y1="86.9" x2="634.4" y2="90.3"/>
+    <line class="link linkx" x1="540.0" y1="86.9" x2="482.2" y2="151.8"/>
+    <line class="link linkx" x1="540.0" y1="86.9" x2="547.9" y2="147.2"/>
+    <line class="link linkx" x1="540.0" y1="86.9" x2="608.2" y2="143.4"/>
+    <line class="link linkx" x1="248.9" y1="144.5" x2="308.0" y2="158.6"/>
+    <line class="link linkx" x1="308.0" y1="158.6" x2="243.5" y2="220.0"/>
+    <line class="link linkx" x1="308.0" y1="158.6" x2="325.5" y2="217.4"/>
+    <line class="link linkx" x1="391.6" y1="159.9" x2="482.2" y2="151.8"/>
+    <line class="link linkx" x1="391.6" y1="159.9" x2="325.5" y2="217.4"/>
+    <line class="link linkx" x1="391.6" y1="159.9" x2="399.1" y2="216.8"/>
+    <line class="link linkx" x1="391.6" y1="159.9" x2="461.1" y2="206.9"/>
+    <line class="link linkx" x1="482.2" y1="151.8" x2="461.1" y2="206.9"/>
+    <line class="link linkx" x1="547.9" y1="147.2" x2="608.2" y2="143.4"/>
+    <line class="link linkx" x1="608.2" y1="143.4" x2="547.8" y2="212.4"/>
+    <line class="link linkx" x1="243.5" y1="220.0" x2="325.5" y2="217.4"/>
+    <line class="link linkx" x1="325.5" y1="217.4" x2="268.3" y2="277.1"/>
+    <line class="link linkx" x1="325.5" y1="217.4" x2="338.1" y2="273.5"/>
+    <line class="link linkx" x1="461.1" y1="206.9" x2="547.8" y2="212.4"/>
+    <line class="link linkx" x1="547.8" y1="212.4" x2="614.9" y2="210.7"/>
+    <line class="link linkx" x1="547.8" y1="212.4" x2="476.3" y2="259.8"/>
+    <line class="link linkx" x1="547.8" y1="212.4" x2="548.9" y2="266.6"/>
+    <line class="link linkx" x1="338.1" y1="273.5" x2="405.9" y2="269.0"/>
+    <line class="link linkx" x1="405.9" y1="269.0" x2="392.4" y2="334.5"/>
+    <line class="link linkx" x1="405.9" y1="269.0" x2="478.2" y2="323.1"/>
+    <line class="link linkx" x1="476.3" y1="259.8" x2="548.9" y2="266.6"/>
+    <line class="link linkx" x1="476.3" y1="259.8" x2="478.2" y2="323.1"/>
+    <line class="brk" x1="312.9" y1="92.8" x2="400.8" y2="93.5"/>
+    <line class="brk" x1="312.9" y1="92.8" x2="308.0" y2="158.6"/>
+    <line class="brk" x1="312.9" y1="92.8" x2="391.6" y2="159.9"/>
+    <line class="brk" x1="400.8" y1="93.5" x2="470.2" y2="87.0"/>
+    <line class="brk" x1="400.8" y1="93.5" x2="482.2" y2="151.8"/>
+    <line class="brk" x1="470.2" y1="87.0" x2="482.2" y2="151.8"/>
+    <line class="brk" x1="540.0" y1="86.9" x2="634.4" y2="90.3"/>
+    <line class="brk" x1="540.0" y1="86.9" x2="482.2" y2="151.8"/>
+    <line class="brk" x1="540.0" y1="86.9" x2="547.9" y2="147.2"/>
+    <line class="brk" x1="540.0" y1="86.9" x2="608.2" y2="143.4"/>
+    <line class="brk" x1="248.9" y1="144.5" x2="308.0" y2="158.6"/>
+    <line class="brk" x1="308.0" y1="158.6" x2="243.5" y2="220.0"/>
+    <line class="brk" x1="308.0" y1="158.6" x2="325.5" y2="217.4"/>
+    <line class="brk" x1="391.6" y1="159.9" x2="482.2" y2="151.8"/>
+    <line class="brk" x1="391.6" y1="159.9" x2="325.5" y2="217.4"/>
+    <line class="brk" x1="391.6" y1="159.9" x2="399.1" y2="216.8"/>
+    <line class="brk" x1="391.6" y1="159.9" x2="461.1" y2="206.9"/>
+    <line class="brk" x1="482.2" y1="151.8" x2="461.1" y2="206.9"/>
+    <line class="brk" x1="547.9" y1="147.2" x2="608.2" y2="143.4"/>
+    <line class="brk" x1="608.2" y1="143.4" x2="547.8" y2="212.4"/>
+    <line class="brk" x1="243.5" y1="220.0" x2="325.5" y2="217.4"/>
+    <line class="brk" x1="325.5" y1="217.4" x2="268.3" y2="277.1"/>
+    <line class="brk" x1="325.5" y1="217.4" x2="338.1" y2="273.5"/>
+    <line class="brk" x1="461.1" y1="206.9" x2="547.8" y2="212.4"/>
+    <line class="brk" x1="547.8" y1="212.4" x2="614.9" y2="210.7"/>
+    <line class="brk" x1="547.8" y1="212.4" x2="476.3" y2="259.8"/>
+    <line class="brk" x1="547.8" y1="212.4" x2="548.9" y2="266.6"/>
+    <line class="brk" x1="338.1" y1="273.5" x2="405.9" y2="269.0"/>
+    <line class="brk" x1="405.9" y1="269.0" x2="392.4" y2="334.5"/>
+    <line class="brk" x1="405.9" y1="269.0" x2="478.2" y2="323.1"/>
+    <line class="brk" x1="476.3" y1="259.8" x2="548.9" y2="266.6"/>
+    <line class="brk" x1="476.3" y1="259.8" x2="478.2" y2="323.1"/>
+  </g>
+  <g class="frag f0">
+    <polygon class="cell" points="352.4,60.0 436.5,60.0 446.5,122.4 435.3,134.4 359.7,117.6"/>
+    <polygon class="cell" points="259.6,181.1 283.1,127.6 354.9,125.2 346.1,176.2 280.4,198.5"/>
+    <polygon class="cell" points="346.1,176.2 354.9,125.2 359.7,117.6 435.3,134.4 442.3,169.1 425.9,189.8 365.0,200.4"/>
+    <line class="link" x1="400.8" y1="93.5" x2="391.6" y2="159.9"/>
+    <line class="hold" x1="400.8" y1="93.5" x2="391.6" y2="159.9"/>
+    <line class="link" x1="308.0" y1="158.6" x2="391.6" y2="159.9"/>
+    <line class="hold" x1="308.0" y1="158.6" x2="391.6" y2="159.9"/>
+    <circle class="node" cx="400.8" cy="93.5" r="2.6"/>
+    <circle class="node" cx="308.0" cy="158.6" r="2.6"/>
+    <circle class="node" cx="391.6" cy="159.9" r="2.6"/>
+  </g>
+  <g class="frag f1">
+    <polygon class="cell" points="436.5,60.0 504.0,60.0 499.2,109.4 446.5,122.4"/>
+    <polygon class="cell" points="504.0,60.0 584.1,60.0 582.2,96.3 574.4,106.2 512.8,121.4 499.2,109.4"/>
+    <line class="link" x1="470.2" y1="87.0" x2="540.0" y2="86.9"/>
+    <line class="hold" x1="470.2" y1="87.0" x2="540.0" y2="86.9"/>
+    <circle class="node" cx="470.2" cy="87.0" r="2.6"/>
+    <circle class="node" cx="540.0" cy="86.9" r="2.6"/>
+  </g>
+  <g class="frag f2">
+    <polygon class="cell" points="442.3,169.1 435.3,134.4 446.5,122.4 499.2,109.4 512.8,121.4 522.8,182.7 505.6,198.6"/>
+    <polygon class="cell" points="522.8,182.7 512.8,121.4 574.4,106.2 577.9,182.3"/>
+    <polygon class="cell" points="507.1,230.9 502.5,220.1 505.6,198.6 522.8,182.7 577.9,182.3 579.2,183.0 590.1,247.7"/>
+    <line class="link" x1="482.2" y1="151.8" x2="547.9" y2="147.2"/>
+    <line class="hold" x1="482.2" y1="151.8" x2="547.9" y2="147.2"/>
+    <line class="link" x1="482.2" y1="151.8" x2="547.8" y2="212.4"/>
+    <line class="hold" x1="482.2" y1="151.8" x2="547.8" y2="212.4"/>
+    <line class="link" x1="547.9" y1="147.2" x2="547.8" y2="212.4"/>
+    <line class="hold" x1="547.9" y1="147.2" x2="547.8" y2="212.4"/>
+    <circle class="node" cx="482.2" cy="151.8" r="2.6"/>
+    <circle class="node" cx="547.9" cy="147.2" r="2.6"/>
+    <circle class="node" cx="547.8" cy="212.4" r="2.6"/>
+  </g>
+  <g class="frag f3">
+    <polygon class="cell" points="280.9,229.9 280.4,198.5 346.1,176.2 365.0,200.4 367.1,240.0 364.8,246.5 302.9,252.6"/>
+    <polygon class="cell" points="367.1,240.0 365.0,200.4 425.9,189.8 434.4,236.3"/>
+    <polygon class="cell" points="434.4,236.3 425.9,189.8 442.3,169.1 505.6,198.6 502.5,220.1 441.7,243.8"/>
+    <polygon class="cell" points="377.6,296.4 364.8,246.5 367.1,240.0 434.4,236.3 441.7,243.8 438.8,291.6 423.3,309.1"/>
+    <polygon class="cell" points="438.8,291.6 441.7,243.8 502.5,220.1 507.1,230.9 511.5,284.1"/>
+    <line class="link" x1="325.5" y1="217.4" x2="399.1" y2="216.8"/>
+    <line class="hold" x1="325.5" y1="217.4" x2="399.1" y2="216.8"/>
+    <line class="link" x1="325.5" y1="217.4" x2="405.9" y2="269.0"/>
+    <line class="hold" x1="325.5" y1="217.4" x2="405.9" y2="269.0"/>
+    <line class="link" x1="399.1" y1="216.8" x2="461.1" y2="206.9"/>
+    <line class="hold" x1="399.1" y1="216.8" x2="461.1" y2="206.9"/>
+    <line class="link" x1="399.1" y1="216.8" x2="405.9" y2="269.0"/>
+    <line class="hold" x1="399.1" y1="216.8" x2="405.9" y2="269.0"/>
+    <line class="link" x1="461.1" y1="206.9" x2="405.9" y2="269.0"/>
+    <line class="hold" x1="461.1" y1="206.9" x2="405.9" y2="269.0"/>
+    <line class="link" x1="461.1" y1="206.9" x2="476.3" y2="259.8"/>
+    <line class="hold" x1="461.1" y1="206.9" x2="476.3" y2="259.8"/>
+    <line class="link" x1="405.9" y1="269.0" x2="476.3" y2="259.8"/>
+    <line class="hold" x1="405.9" y1="269.0" x2="476.3" y2="259.8"/>
+    <circle class="node" cx="325.5" cy="217.4" r="2.6"/>
+    <circle class="node" cx="399.1" cy="216.8" r="2.6"/>
+    <circle class="node" cx="461.1" cy="206.9" r="2.6"/>
+    <circle class="node" cx="405.9" cy="269.0" r="2.6"/>
+    <circle class="node" cx="476.3" cy="259.8" r="2.6"/>
+  </g>
+  <circle class="ring" cx="454.4" cy="150.0" r="14"/>
+  <circle class="dot" cx="454.4" cy="150.0" r="6"/>
+  <g>
+    <text class="step s1" x="60" y="410">01 cells + links</text>
+    <text class="step s2" x="236" y="410">02 hit + strength</text>
+    <text class="step s3" x="436" y="410">03 hold / break</text>
+    <text class="step s4" x="620" y="410">04 pieces</text>
+  </g>
+  <text class="note" x="60" y="448">Illustration of the idea, not model output. The real objects are 3D, with 256 cells each.</text>
+</svg>

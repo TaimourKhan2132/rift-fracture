@@ -1,33 +1,47 @@
-# RIFT: Real-Time Inference of Fracture Topology
+<div align="center">
 
-Final Year Project, BS Data Science, University of Management and Technology (UMT), Lahore.
-Supervisor: Daniyal Adeeb.
+<img src="docs/assets/rift-hero.svg" width="100%" alt="RIFT: Real-Time Inference of Fracture Topology. The title shatters from a hit and reassembles, and links in a cell graph flash as they break.">
 
-RIFT decides, at the moment of impact, how a game object breaks. A graph neural network reads a pre-cut object (Voronoi cells) plus where it is hit and how hard, then predicts for each link between neighbouring cells whether it holds or breaks. Cells still linked form one fragment.
+<img src="https://img.shields.io/badge/STATUS-phase%202%20training-141418?style=for-the-badge&labelColor=c8ff2e" alt="Status: phase 2 training">
+<img src="https://img.shields.io/badge/PyTorch-141418?style=for-the-badge&logo=pytorch&logoColor=c8ff2e" alt="PyTorch">
+<img src="https://img.shields.io/badge/CUDA-141418?style=for-the-badge&logo=nvidia&logoColor=c8ff2e" alt="CUDA">
+<img src="https://img.shields.io/badge/Unity%20Sentis-141418?style=for-the-badge&logo=unity&logoColor=c8ff2e" alt="Unity Sentis">
+<img src="https://img.shields.io/badge/fracture--modes%20%40%20bdf5051-141418?style=for-the-badge" alt="fracture-modes at commit bdf5051">
+
+**A graph neural network that decides, at the moment of impact, how a game object breaks.**
+
+Final Year Project · BS Data Science · University of Management and Technology (UMT), Lahore<br>
+Supervisor: Daniyal Adeeb · Team: Taimour Khan, Waleed Nadeem
+
+</div>
+
+<br>
+
+The network reads a pre-cut object (Voronoi cells) plus where it is hit and how hard, then predicts for each link between neighbouring cells whether it holds or breaks. Cells still linked form one fragment.
 
 The goal: breaks close to a physics-based reference, at roughly the cost of today's pre-broken tricks, on shapes the game has never seen.
 
-## How it works
+## `01` &nbsp;How it works
 
-```text
-shape (OBJ) --> 256 Voronoi cells --> cell graph --> RIFT network --> hold / break per link --> fragments
-                                                         ^
-                                     hit point + strength (2-12% broken off)
-```
+<img src="docs/assets/how-it-works.svg" width="100%" alt="Animated illustration: an object pre-cut into cells and linked into a graph, a hit, each link marked hold or break, and the broken pieces flying off. Illustration only, not model output.">
+
+<img src="docs/assets/pipeline.svg" width="100%" alt="Pipeline: shape, 256 Voronoi cells, cell graph, graph network with attention, two-step decoder, fragments. Hit point and strength feed the network. fracture-modes provides the training labels offline.">
 
 1. **Teacher labels (offline, slow).** [fracture-modes](https://github.com/sgsellan/fracture-modes) (Sellán et al., ACM TOG 2022) breaks each shape for 50 hits at six strengths, after about 111 s of precomputation per shape. Decisions D1–D5 in [`docs/decisions.md`](docs/decisions.md) fix its settings.
 2. **Cell graph.** Each shape is cut into 256 Voronoi cells. Cells are nodes, touching cells are linked, and each link gets a hold or break label from the teacher.
 3. **Network (fast).** Graph layers written as dense matrix multiplies (decision D4, so they run correctly on Unity Sentis' CPU backend), plus attention between all cells with a learned distance penalty. Inputs are geometry, the hit point and the requested strength only. Hit direction is not an input, because the teacher's breaks do not depend on it (decision D2).
 4. **Two-step decoder.** First mark the cells knocked loose from the main body, then join loose cells into pieces by their strongest average bond. Its two cutoffs are chosen on training families, never on validation.
 
-## Status (24 Dec 2026)
+## `02` &nbsp;Status (24 Dec 2026)
 
 - **Week-1 feasibility test** (27 Oct – 7 Nov 2026): passed, GO approved. [`docs/kill-test-log.md`](docs/kill-test-log.md)
 - **Phase 1, the RIFT-Arch dataset:** done. **2,000 shapes in 7 families** (walls, L-corners, arches, slabs, beams, square and round pillars), each with 50 hits at six strengths on 256 cells: **600,000 labelled cases**. All 2,000 passed the v2 audit on 19 Dec. [Data log](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026)
 - **Phase 2, training:** in progress. The pilot (19 Dec), full-data GPU runs 1–3 (19–21 Dec) and an overnight queue of model variants (24 Dec) are logged in [`docs/data-log.md`](docs/data-log.md#overnight-gpu-queue-attention-a-two-step-decoder-and-hidden-family-tests-24-dec-2026).
 - **Unity demo:** scripts in [`unity/RiftDemo`](unity/RiftDemo/README.md) compile, and their core matches Python outside Unity. They have not been run inside Unity yet.
 
-### Data split (v2-family-v1, fixed before any scoring)
+## `03` &nbsp;Data split
+
+v2-family-v1, fixed before any scoring.
 
 | Partition | Families | Shapes | Hit-strength cases |
 |---|---|---:|---:|
@@ -37,7 +51,12 @@ shape (OBJ) --> 256 Voronoi cells --> cell graph --> RIFT network --> hold / bre
 
 **Arches and beams are sealed: no model has been scored on them.** The scoring code refuses their IDs.
 
-### Results so far (validation slabs, 90,000 hits)
+## `04` &nbsp;Results so far
+
+<img src="docs/assets/results.svg" width="100%" alt="Results on 300 validation slabs: RIFT ARI 0.700, IoU 0.615, F1 0.695 against the radius rule's 0.635, 0.547 and 0.483. With one training family hidden, RIFT beats the radius rule on every family.">
+
+<details>
+<summary><b>Exact numbers</b> (validation slabs, 90,000 hits)</summary>
 
 Best model from the 24 Dec queue: graph network with attention, decoder cutoffs fixed beforehand. The baseline is the radius rule B2 (break off the cells nearest the hit until the requested share of volume is reached).
 
@@ -52,9 +71,12 @@ Best model from the 24 Dec queue: graph network with attention, decoder cutoffs 
 
 Speed outside Unity, one CPU thread: about 5.3 ms per hit (features 0.5 ms, network 4.6 ms, grouping 0.2 ms).
 
-**Limits.** Slabs were looked at many times while comparing models, so only the sealed families can give a clean final number. RIFT still makes too many small pieces (12.1 per slab hit against the teacher's 7.9), and its fragment-count error only ties the tuned radius rule. All scores compare to one teacher run per shape, and the teacher agrees with a re-meshed copy of the same wall at only about 0.65–0.68 ARI, so scores near 1 are not expected. Unity timing is still open.
+</details>
 
-## Repository map
+> [!IMPORTANT]
+> **Limits.** Slabs were looked at many times while comparing models, so only the sealed families can give a clean final number. RIFT still makes too many small pieces (12.1 per slab hit against the teacher's 7.9), and its fragment-count error only ties the tuned radius rule. All scores compare to one teacher run per shape, and the teacher agrees with a re-meshed copy of the same wall at only about 0.65–0.68 ARI, so scores near 1 are not expected. Unity timing is still open.
+
+## `05` &nbsp;Repository map
 
 | Path | What it holds |
 |---|---|
@@ -71,11 +93,16 @@ Speed outside Unity, one CPU thread: about 5.3 ms per hit (features 0.5 ms, netw
 
 `data/`, `outputs/`, checkpoints and model files are never committed.
 
-## Running it
+## `06` &nbsp;Running it
 
 All commands run from the repo root on native Windows. Two environments are kept apart and talk only through files on disk.
 
-**Teacher environment** (`rift-teacher`: conda, Python 3.9, pinned versions). Install steps and the reason for each pin: [`docs/setup-windows.md`](docs/setup-windows.md). fracture-modes is cloned with `--recursive` into `third_party/fracture-modes` (not committed) at pinned commit [`bdf5051`](https://github.com/sgsellan/fracture-modes/commit/bdf5051fb0d78d787f49fabbf75b54bbc6698b17).
+<details>
+<summary><b>Teacher environment and dataset generation</b></summary>
+
+<br>
+
+`rift-teacher`: conda, Python 3.9, pinned versions. Install steps and the reason for each pin: [`docs/setup-windows.md`](docs/setup-windows.md). fracture-modes is cloned with `--recursive` into `third_party/fracture-modes` (not committed) at pinned commit [`bdf5051`](https://github.com/sgsellan/fracture-modes/commit/bdf5051fb0d78d787f49fabbf75b54bbc6698b17).
 
 ```bat
 conda activate rift-teacher
@@ -86,7 +113,14 @@ scripts\run_dataset.bat --ids 0-999 --workers 4 --until 07:30
 
 Long runs, pausing, backups and splitting IDs across two laptops: [`docs/run-dataset.md`](docs/run-dataset.md) and [`docs/overnight-run.md`](docs/overnight-run.md).
 
-**Audit and baselines** (`rift-train`, with the merged dataset present):
+</details>
+
+<details>
+<summary><b>Audit and baselines</b></summary>
+
+<br>
+
+`rift-train`, with the merged dataset present:
 
 ```bat
 conda activate rift-train
@@ -95,7 +129,14 @@ python scripts\audit_v2.py
 python scripts\validate_rules.py
 ```
 
-**Training** (CUDA). Full-data runs use `rift-train-gpu`; the overnight queue uses the local `.venv`:
+</details>
+
+<details>
+<summary><b>Training on the GPU</b></summary>
+
+<br>
+
+Full-data runs use `rift-train-gpu`; the overnight queue uses the local `.venv`.
 
 ```bat
 python scripts\train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 12 --every 2 --out phase2_run3
@@ -105,7 +146,14 @@ python scripts\night_score.py score outputs\night\b10_attention --outline link -
 
 `Run_RIFT_Night.cmd` trains every job in `outputs/night/jobs.jsonl` and stops by itself at 09:30. A job holds settings only; the script never runs code from the queue.
 
-**Unity export** (the check needs `onnxruntime` and `dotnet`):
+</details>
+
+<details>
+<summary><b>Unity export</b></summary>
+
+<br>
+
+The check needs `onnxruntime` and `dotnet`.
 
 ```bat
 python scripts\export_unity.py --model outputs\night\h_wall_att\model.pt --ids 12,20,28,43,59,103
@@ -114,7 +162,9 @@ python scripts\check_unity_core.py --model outputs\night\h_wall_att\model.pt
 
 Then follow [`unity/RiftDemo/README.md`](unity/RiftDemo/README.md).
 
-## Licence and credits
+</details>
+
+## `07` &nbsp;Licence and credits
 
 fracture-modes is released for academic, non-commercial, non-military use. It is not copied or redistributed in this repository.
 
