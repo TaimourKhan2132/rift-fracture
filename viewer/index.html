@@ -76,7 +76,7 @@ const objects = (window.RIFT_OBJECTS || []).map(o => {
   return o;
 });
 const NAMES = { wall: "Wall", slab: "Slab", l_corner: "Corner", pillar_square: "Square pillar", pillar_round: "Round pillar" };
-objects.forEach((o, i) => $("object").add(new Option(`${NAMES[o.family]} ${o.id}, ${o.text}`, i)));
+objects.forEach((o, i) => $("object").add(new Option(`${NAMES[o.family]} ${o.id}, ${o.text}${o.up ? "" : " (used in training)"}`, i)));
 const methods = new Map([["teacher", { name: "Teacher simulation" }], ["rule", { name: "Radius rule" }], ["physics", { name: "Impact formula only" }]]);
 
 ort.env.wasm.numThreads = 1; ort.env.logLevel = "error";
