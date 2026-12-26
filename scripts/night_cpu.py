@@ -34,8 +34,8 @@ OUT = ROOT / "outputs/night/teacher_twice"
 # Triangle sizes of the variants. Dataset v2 used 0.015.
 EDGES = {1: .0165, 2: .0138, 3: .0182, 4: .0144, 5: .0157, 6: .0173, 7: .0133, 8: .0161, 9: .0190, 10: .0147}
 # Teachers with other settings, each run on two different meshes: does a finer teacher repeat itself better?
-# 1xx: twice the cage. 2xx: twice the modes. 3xx: both. The last digits pick the triangle size.
-FINER = {1: dict(cage=10000), 2: dict(modes=40), 3: dict(cage=10000, modes=40)}
+# 1xx: twice the cage. 2xx: twice the modes. 4xx: four times the modes. The last digits pick the triangle size.
+FINER = {1: dict(cage=10000), 2: dict(modes=40), 4: dict(modes=80)}
 
 
 def remesh(v, f, edge):
@@ -96,13 +96,14 @@ def job_list():
     self_check = [(pick["slab"][0], 0), (pick["wall"][0], 0)]
     # Many variants of few shapes: what would the best possible model score, and does a vote help?
     slabs = [(i, v) for v in range(1, 5) for i in pick["slab"][:16]]
-    finer = [(i, 100 * k + v) for k in (1, 2, 3) for v in (1, 2) for i in pick["slab"][:8]]
+    finer = [(i, 100 * k + v) for k in (1, 2, 4) for v in (1, 2) for i in pick["slab"][:8]]
+    # The other families: does the teacher with more modes repeat itself better there too?
+    others = [(i, m + v) for n in ("wall", "l_corner", "pillar_square", "pillar_round") for i in pick[n][:3]
+              for m in (0, 200) for v in (1, 2)]
     more = [(i, v) for v in range(5, 9) for i in pick["slab"][:16]]
-    others = [(i, v) for v in range(1, 9) for n in ("wall", "l_corner", "pillar_square", "pillar_round")
-              for i in pick[n][:6]]
     # Then one more opinion on many shapes.
     wide = [(i, 1) for i in pick["slab"]]
-    return self_check + slabs + finer + more + others + wide
+    return self_check + slabs + finer + others + more + wide
 
 
 def main():
