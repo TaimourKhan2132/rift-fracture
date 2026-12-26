@@ -752,7 +752,8 @@ So does RIFT keep its lead when it learns from 40 modes? Small pilot: the 28k mo
 | Radius rule | 0.6835 | 0.5928 | 0.5154 | 8.71 |
 | RIFT 28k as it is | 0.7469 | 0.6650 | 0.7279 | 4.32 |
 | Control: 20-mode labels | 0.7472 | 0.6660 | 0.7255 | 4.54 |
-| **40-mode labels** | **0.7543** | **0.6653** | **0.7889** | **3.73** |
+| **40-mode labels, 25 shapes** | **0.7543** | **0.6653** | **0.7889** | **3.73** |
+| 40-mode labels, 40 shapes (52 label sets) | 0.7555 | 0.6669 | 0.7903 | 3.75 |
 
 **Proposal for the team, not decided:** make dataset v3 with 40 modes, d=1. The pilot covers 8 slabs and one seed. Before the full run, relabel about 200 training and slab shapes, pillars included, train on them, and check that the lead over the radius rule holds on every family.
 
