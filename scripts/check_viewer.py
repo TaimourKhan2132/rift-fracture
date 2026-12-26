@@ -84,8 +84,8 @@ def main():
         link, body = out["link"][0, 0].numpy(), out["body"][0, 0].numpy()
         worst = max(worst, np.abs(link - r["link"]).max())
         odds = link - np.log(how["posWeight"])
-        loose = hole(links, odds[None], vol, how["cut"])[0]
-        want = fragments(links, group_loose(links, loose, -odds, area, [how["join"]])[0][None], vol)
+        off = hole(links, odds[None], vol, how["cut"])[0]
+        want = fragments(links, group_loose(links, off, -odds, area, [how["join"]])[0][None], vol)
         same += np.array_equal(want[0], r["label"])
         agree.append(scores(want, np.array([r["label"]]), links, vol)["ari"][0])
         zone = radius_groups(c["cell_centroid"], vol, c["hit_point"], c["strength"])[row]
