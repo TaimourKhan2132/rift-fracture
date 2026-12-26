@@ -4,6 +4,9 @@
         Every shape of one family against the stored labels, with the radius rule beside it and 95% intervals
         (whole shapes are resampled). For a training family, use a model that never trained on it (h_<family>_...).
 
+    python scripts/final_score.py choose h_wall h_pround ... --every 10
+        Picks the decoder's join limit on the training family each model never saw. Never use slabs for this.
+
     python scripts/final_score.py ceiling p2_128k [--runs 4]
         The teacher gives a different break when the same shape is cut into other triangles (made by night_cpu.py).
         This asks: how well does one teacher run predict another? How well does the average of several?
@@ -20,11 +23,12 @@ import torch
 from audit_v2 import ROOT
 from big_model import load
 from fracture_metrics import fragments, scores
-from night_score import KEYS, group_loose, interval, means
+from night_score import KEYS, group_loose, hole, interval, means
 from night_train import Data
 from ship_model import DECODE
 from validate_rules import radius_groups
 
+JOINS = (.25, 0., -.25, -.5)
 NIGHT = ROOT / "outputs/night"
 
 
@@ -50,15 +54,18 @@ class Shape:
         return fragments(self.links, broken, self.volume)
 
     @torch.inference_mode()
-    def model(self, net):
+    def odds(self, net):
+        """Log-odds that each link breaks. Training with weight w multiplied them by w: take that back out."""
         k = torch.tensor([self.k])
         g, odds = self.data.graph(k), []
         for part in torch.arange(300)[None].split(50, 1):
             hits, strength, _ = self.data.impacts(k, part, g)
             odds.append(net(g, hits, strength)["link"][0])
-        odds = (torch.cat(odds) - np.log(net.cfg["pos_weight"])).numpy().astype(float)
-        cut = np.log(DECODE["cut"] / (1 - DECODE["cut"]))
-        return self.group(fragments(self.links, odds > cut, self.volume) != 0, -odds, DECODE["join"])
+        return (torch.cat(odds) - np.log(net.cfg["pos_weight"])).numpy().astype(float)
+
+    def model(self, net, join=DECODE["join"]):
+        odds = self.odds(net)
+        return self.group(hole(self.links, odds, self.volume, DECODE["cut"]), -odds, join)
 
     def average(self, runs):
         """The typical break of several teacher runs. Hole: the cells that are loose most often, as many as the
@@ -88,15 +95,37 @@ def show(name, m, more=""):
     print(f"{name:42s} ARI {m['ari']:.4f}  IoU {m['iou']:.4f}  F1 {m['f1']:.4f}  count MAE {m['count_mae']:.2f}  pieces {m['pieces']:.1f}{more}", flush=True)
 
 
+def choose(nets, every):
+    data, table, teacher = Data("cpu"), defaultdict(list), []
+    for m, net in nets.items():
+        if not net.cfg["holdout"]:
+            raise SystemExit(f"{m} was trained on every training family")
+        rows = defaultdict(list)
+        for k in [k for k in range(len(data.ids)) if data.family[k] == net.cfg["holdout"]][::every]:
+            s = Shape(data, k)
+            odds, truth = s.odds(net), s.labels
+            loose = hole(s.links, odds, s.volume, DECODE["cut"])
+            teacher.append((truth.max(1) + 1).mean())
+            for join in JOINS:
+                rows[join].append(s.score(truth, s.group(loose, -odds, join)))
+        for join in JOINS:
+            table[join].append(means(np.array(rows[join])))
+    print(f"Average over the hidden families. The teacher makes {np.mean(teacher):.1f} pieces on these shapes.")
+    for join in JOINS:
+        show(f"join limit {join}", {q: np.mean([t[q] for t in table[join]]) for q in table[join][0]})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=("models", "ceiling"))
+    parser.add_argument("mode", choices=("models", "choose", "ceiling"))
     parser.add_argument("models", nargs="+", help="folder names in outputs/night")
     parser.add_argument("--family", default="slab")
     parser.add_argument("--every", type=int, default=1, help="use every n-th shape")
     parser.add_argument("--runs", type=int, default=4, help="extra teacher runs a shape must have (ceiling)")
     args = parser.parse_args()
     nets = {m: load(NIGHT / m / "model.pt") for m in args.models}
+    if args.mode == "choose":
+        return choose(nets, args.every)
     for m, net in nets.items():
         if args.family != "slab" and net.cfg["holdout"] != args.family:
             print(f"WARNING: {m} trained on this family. Its score here is not a fair one.")
