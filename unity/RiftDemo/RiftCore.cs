@@ -45,14 +45,16 @@ namespace Rift
         }
     }
 
-    /// Everything the network reads for one hit. Same numbers as NightModel.forward in night_model.py.
+    /// Everything the network reads for one hit. Same numbers as BigModel.inputs in big_model.py.
     public class Inputs
     {
-        public const int CellFeatures = 9, LinkFeatures = 11;
-        public float[] Cell, Adjacency, Gap, Link;
+        public readonly int CellFeatures = 9, LinkFeatures = 11;
+        public float[] Cell, Adjacency, Pairs, Link;
 
-        public Inputs(CellGraph g, float hx, float hy, float hz, float strength)
+        /// physics may be null: then the network only gets the shape and the hit.
+        public Inputs(CellGraph g, float hx, float hy, float hz, float strength, ImpactPhysics.Answer physics = null)
         {
+            if (physics != null) { CellFeatures = 12; LinkFeatures = 14; }
             int n = g.N;
             float meanVolume = 0, meanArea = 0;
             foreach (float v in g.Volume) meanVolume += v;
@@ -104,14 +106,24 @@ namespace Rift
                 Array.Copy(rank, 3 * i, Cell, k + 4, 3);
                 Cell[k + 7] = touching[i] / (float)Math.Pow(g.Volume[i], 2.0 / 3.0) / 5;
                 Cell[k + 8] = degree[i] / 12f;
+                if (physics == null) continue;
+                Cell[k + 9] = physics.Level(physics.Reach[i]);
+                Cell[k + 10] = (float)(physics.Reach[i] / physics.Top);
+                Cell[k + 11] = physics.Label[i] != 0 ? 1 : 0;
             }
 
-            // Distance between every two cells, in cell widths: the attention layers look less at far cells.
-            Gap = new float[n * n];
+            // For every two cells: distance in cell widths (two forms), and whether they touch.
+            Pairs = new float[3 * n * n];
             for (int i = 0; i < n; i++)
-                for (int j = 0; j < i; j++)
-                    Gap[i * n + j] = Gap[j * n + i] = Length(g.Xyz[3 * i] - g.Xyz[3 * j],
-                        g.Xyz[3 * i + 1] - g.Xyz[3 * j + 1], g.Xyz[3 * i + 2] - g.Xyz[3 * j + 2]) / width;
+                for (int j = 0; j < n; j++)
+                {
+                    float gap = Length(g.Xyz[3 * i] - g.Xyz[3 * j], g.Xyz[3 * i + 1] - g.Xyz[3 * j + 1],
+                        g.Xyz[3 * i + 2] - g.Xyz[3 * j + 2]) / width;
+                    Pairs[3 * (i * n + j)] = gap / 5;
+                    Pairs[3 * (i * n + j) + 1] = (float)Math.Exp(-gap);
+                }
+            for (int e = 0; e < g.L; e++)
+                Pairs[3 * (g.U[e] * n + g.V[e]) + 2] = Pairs[3 * (g.V[e] * n + g.U[e]) + 2] = 1;
 
             // Row i averages over the neighbours of cell i.
             Adjacency = new float[n * n];
@@ -139,10 +151,90 @@ namespace Rift
                     Link[k + 5 + j] = (rank[u + j] + rank[v + j]) / 2;
                     Link[k + 8 + j] = Math.Abs(rank[u + j] - rank[v + j]);
                 }
+                if (physics == null) continue;
+                double ru = physics.Reach[g.U[e]], rv = physics.Reach[g.V[e]];
+                Link[k + 11] = physics.Level(Math.Abs(ru - rv));
+                Link[k + 12] = (float)(Math.Abs(ru - rv) / Math.Max(ru + rv, 1e-12));
+                Link[k + 13] = (physics.Label[g.U[e]] != 0) != (physics.Label[g.V[e]] != 0) ? 1 : 0;
             }
         }
 
         static float Length(float x, float y, float z) => (float)Math.Sqrt(x * x + y * y + z * z);
+    }
+
+    /// The physics part of the teacher on our cells (impact_physics.py): one diffusion step spreads
+    /// the hit, and a link breaks when its two cells move apart by more than a threshold.
+    public class ImpactPhysics
+    {
+        public class Answer
+        {
+            public double[] Reach;
+            public double Sigma, Top;
+            public int[] Label;     // pieces by the formula alone
+            public float Level(double x) => (float)(Math.Clamp(Math.Log(Math.Max(x / Sigma, 1e-4)), -6, 6) / 3);
+        }
+
+        readonly CellGraph g;
+        readonly float[] samples;   // points inside every cell of the intact object
+        readonly int perCell;
+        readonly double[] factor;   // Cholesky factor of M + hK
+
+        /// Once per object, and again after damage. A few milliseconds.
+        public ImpactPhysics(CellGraph graph, float[] samplePoints, int cellsWhenIntact)
+        {
+            g = graph;
+            samples = samplePoints;
+            perCell = samples.Length / 3 / cellsWhenIntact;
+            int n = g.N;
+            factor = new double[n * n];
+            for (int i = 0; i < n; i++) factor[i * n + i] = g.Volume[i];
+            for (int e = 0; e < g.L; e++)
+            {
+                int u = g.U[e], v = g.V[e];
+                double x = g.Xyz[3 * u] - g.Xyz[3 * v], y = g.Xyz[3 * u + 1] - g.Xyz[3 * v + 1], z = g.Xyz[3 * u + 2] - g.Xyz[3 * v + 2];
+                double w = g.Area[e] / Math.Sqrt(x * x + y * y + z * z) / 30;
+                factor[u * n + u] += w; factor[v * n + v] += w;
+                factor[u * n + v] -= w; factor[v * n + u] -= w;
+            }
+            for (int j = 0; j < n; j++)
+                for (int i = j; i < n; i++)
+                {
+                    double sum = factor[i * n + j];
+                    for (int k = 0; k < j; k++) sum -= factor[i * n + k] * factor[j * n + k];
+                    factor[i * n + j] = i == j ? Math.Sqrt(sum) : sum / factor[j * n + j];
+                }
+        }
+
+        public Answer Hit(float hx, float hy, float hz, float sigma)
+        {
+            int n = g.N;
+            var r = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                int inside = 0, first = g.Original[i] * perCell;
+                for (int k = first; k < first + perCell; k++)
+                {
+                    float x = samples[3 * k] - hx, y = samples[3 * k + 1] - hy, z = samples[3 * k + 2] - hz;
+                    if (x * x + y * y + z * z < .0025f) inside++;
+                }
+                r[i] = g.Volume[i] * (double)inside / perCell;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                for (int k = 0; k < i; k++) r[i] -= factor[i * n + k] * r[k];
+                r[i] /= factor[i * n + i];
+            }
+            for (int i = n - 1; i >= 0; i--)
+            {
+                for (int k = i + 1; k < n; k++) r[i] -= factor[k * n + i] * r[k];
+                r[i] /= factor[i * n + i];
+            }
+            var broken = new bool[g.L];
+            for (int e = 0; e < g.L; e++) broken[e] = Math.Abs(r[g.U[e]] - r[g.V[e]]) > sigma;
+            double top = 1e-12;
+            foreach (double x in r) top = Math.Max(top, x);
+            return new Answer { Reach = r, Sigma = sigma, Top = top, Label = Fragments.Components(g, broken) };
+        }
     }
 
     public static class Fragments
