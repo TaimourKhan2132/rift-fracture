@@ -23,7 +23,8 @@ from audit_v2 import ROOT
 from big_model import CELL, LINK, load
 
 VIEWER = ROOT / "outputs/viewer"
-DECODE = dict(outline="link", cut=.25, join=.25)     # night_score.py, chosen on hidden families
+# night_score.py, chosen on hidden training families: the join limit with the smallest piece-count error.
+DECODE = dict(outline="link", cut=.25, join=-.25)
 
 
 class OneHit(nn.Module):
