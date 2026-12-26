@@ -4,12 +4,13 @@ Two copies of the same object take the same shot. Left: RIFT. Right: the radius 
 
 ## Set up (about 5 minutes)
 
-1. In the Unity project (`RIFT-K1`, Unity 6.6 with Sentis 2.6), copy this whole folder to `Assets/RiftDemo`.
-2. Make a folder `Assets/RiftDemo/Generated` and copy the files from `outputs/unity/` into it: `rift_model.onnx` and the `object_*.json` files.
-3. Wait for Unity to finish importing. The Console must show no red errors.
-4. Menu bar: **RIFT > Build demo scene**. Then press Play.
+1. Drag a trained `model.pt` onto `Ship_Model.cmd`. If the `RIFT-K1` project (Unity 6.6 with Sentis 2.6) is beside this folder, it copies in the scripts, the objects and the model.
+2. Open the project in Unity and wait for the import. The Console must show no red errors.
+3. Menu bar: **RIFT > Build demo scene**. Then press Play.
 
-`python scripts/export_unity.py --model outputs/night/h_wall_att/model.pt --ids 12,20,28,43,59,103` makes those files.
+Next models: drag them onto `Ship_Model.cmd` too. The open demo scene picks them up, and M switches between them.
+
+By hand: copy this folder to `Assets/RiftDemo`, then `python scripts/export_unity.py --unity <project>` for the objects and `python scripts/ship_model.py <model.pt> --unity <project>` for a model.
 
 The scripts were compiled and their core checked outside Unity. They have not been run inside Unity yet.
 
@@ -21,6 +22,7 @@ The scripts were compiled and their core checked outside Unity. They have not be
 | 1 to 6 | Strength, 2% to 12% |
 | R | Repair |
 | N | Next object |
+| M | Next model |
 | Right mouse, scroll | Look around, zoom |
 
 ## What each file does
@@ -32,7 +34,7 @@ The scripts were compiled and their core checked outside Unity. They have not be
 
 ## Limits
 
-- The exported model never saw a wall or a slab in training (`h_wall_att`: pillars and L-corners only), so every object in the demo is a new kind of shape for it.
+- The walls (12, 20, 28) were used in training. The slabs (43, 59, 103) were not. Say which one you are showing.
 - The part that stays is fixed in place, even when nothing holds it up any more.
 - The first hit uses the task RIFT was trained on. Later hits run on the damaged object, which it was **not** trained on. That is research question 3 and is still open.
 - Hit direction only pushes the debris. It never changes what breaks (decision D2).
