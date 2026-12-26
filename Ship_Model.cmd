@@ -1,6 +1,6 @@
 @echo off
-rem Drag a trained model.pt onto this file. It appears in the viewer page and, if the Unity
-rem project is found, in the Unity demo too (Assets\RiftDemo\Models, key M switches models).
+rem Drag a trained model.pt onto this file. It appears in the viewer page and, if the RIFT-K1
+rem Unity project is beside this folder, in the Unity demo too (key M switches models).
 setlocal
 cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
@@ -17,7 +17,7 @@ if "%~1"=="" (
     exit /b 1
 )
 set "UNITY="
-if exist "..\RIFT-K1\Assets\RiftDemo" set "UNITY=--unity ..\RIFT-K1"
+if exist "..\RIFT-K1\Assets" set "UNITY=--unity ..\RIFT-K1"
 :next
 if "%~1"=="" goto done
 "%PY%" scripts\ship_model.py "%~1" %UNITY%
@@ -29,5 +29,6 @@ shift
 goto next
 :done
 echo.
-echo Open outputs\viewer\index.html to watch it.
+echo Opening the viewer page. In Unity: menu RIFT, Build demo scene, then Play.
+start "" "outputs\viewer\index.html"
 pause
