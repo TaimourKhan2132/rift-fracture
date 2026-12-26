@@ -1,6 +1,7 @@
 // The demo scene: the same shot on two copies of the same object. Left: RIFT. Right: radius rule.
 //
 // Left click: shoot either copy. 1-6: strength (2% to 12%). R: repair. N: next object.
+// M: next model. Every model in Assets/RiftDemo/Models is listed.
 // Right mouse: orbit. Scroll: zoom.
 
 using System.Collections.Generic;
@@ -12,18 +13,23 @@ namespace Rift
 {
     public class RiftDemo : MonoBehaviour
     {
-        public ModelAsset model;
+        public ModelAsset[] models;
+        public TextAsset[] settings;    // one per model, same order
         public TextAsset[] objects;
         public Material standing, looseNetwork, looseRule;
         public float gap = 1.5f, speed = 6f;
 
         readonly List<RiftObject> pair = new List<RiftObject>();
-        int current, level = 3;
+        int current, level = 3, chosen;
         float yaw = 25f, pitch = 15f, distance = 12f;
         Vector3 middle;
         GUIStyle style;
 
-        void Start() => Load(0);
+        void Start()
+        {
+            chosen = models.Length - 1;
+            Load(0);
+        }
 
         void Load(int index)
         {
@@ -36,7 +42,7 @@ namespace Rift
                 var holder = new GameObject(side == 0 ? "RIFT" : "Radius rule");
                 var item = holder.AddComponent<RiftObject>();
                 item.method = side == 0 ? Method.Network : Method.RadiusRule;
-                item.Build(objects[index], model, standing, side == 0 ? looseNetwork : looseRule);
+                item.Build(objects[index], models[chosen], settings[chosen], standing, side == 0 ? looseNetwork : looseRule);
                 var bounds = new Bounds();
                 bool first = true;
                 foreach (var r in holder.GetComponentsInChildren<MeshRenderer>())
@@ -84,6 +90,7 @@ namespace Rift
             var digits = new[] { keys.digit1Key, keys.digit2Key, keys.digit3Key, keys.digit4Key, keys.digit5Key, keys.digit6Key };
             for (int k = 0; k < digits.Length; k++) if (digits[k].wasPressedThisFrame) level = k + 1;
             if (keys.rKey.wasPressedThisFrame) foreach (var item in pair) item.Restore();
+            if (keys.mKey.wasPressedThisFrame) { chosen = (chosen + 1) % models.Length; Load(current); return; }
             if (keys.nKey.wasPressedThisFrame) { Load((current + 1) % objects.Length); return; }
             if (mouse.leftButton.wasPressedThisFrame &&
                 Physics.Raycast(view.ScreenPointToRay(mouse.position.ReadValue()), out RaycastHit hit))
@@ -102,10 +109,10 @@ namespace Rift
             if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
             style.normal.textColor = Color.black;
             float half = Screen.width / 2f;
-            GUI.Label(new Rect(20, 14, half, 60), $"RIFT\n{pair[0].LastPieces} pieces, {pair[0].LastMilliseconds:F1} ms", style);
+            GUI.Label(new Rect(20, 14, half, 60), $"RIFT {models[chosen].name}\n{pair[0].LastPieces} pieces, {pair[0].LastMilliseconds:F1} ms", style);
             GUI.Label(new Rect(half + 20, 14, half, 60), $"Radius rule\n{pair[1].LastPieces} pieces, {pair[1].LastMilliseconds:F1} ms", style);
             GUI.Label(new Rect(20, Screen.height - 40, Screen.width, 30),
-                      $"Strength {2 * level}%   |   click: shoot   1-6: strength   R: repair   N: next object   right mouse: look", style);
+                      $"Strength {2 * level}%   |   click: shoot   1-6: strength   R: repair   N: next object   M: next model   right mouse: look", style);
         }
     }
 }
