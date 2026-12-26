@@ -181,7 +181,7 @@ class View {
       this.bodies.push([body, holder, new THREE.Vector3(...centre)]);
     }
     this.graph = Rift.graph(o, this.alive);
-    this.say(`${lots.size} loose piece${lots.size === 1 ? "" : "s"}`, `${(100 * gone / all).toFixed(1)}% of the volume` + (this.choice === "teacher" ? ", recorded" : `, ${ms.toFixed(0)} ms`));
+    this.say(`${lots.size} loose piece${lots.size === 1 ? "" : "s"}`, `${(100 * gone / all).toFixed(1)}% of the volume` + (this.choice === "teacher" ? ", recorded" : window.riftFilm ? "" : `, ${ms.toFixed(0)} ms`));
     if (lots.size && !still) this.cloud(point, shot);
   }
   cloud(point, shot) {
