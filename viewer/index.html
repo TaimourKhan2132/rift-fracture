@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>RIFT break viewer</title>
+<meta name="claude:search" content="Interactive 3D viewer that shoots the same spot on three copies of a wall, slab, corner or pillar and shows how each method breaks it: the slow teacher simulation, the radius rule used in games, and a trained RIFT network. Drop in a model file, click to shoot, orbit the camera, change the strength. Concrete test-range look with yellow controls.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500&display=swap">
+<style>
+/* Test range: concrete, open sky, one safety yellow. */
+:root{color-scheme:light dark;--sky:light-dark(#c9d3d8,#1c2226);--bar:#ffc61a;--on:#1b1a16;--panel:light-dark(#f3f3f1,#262b2e);--ink:light-dark(#1b1a16,#f1efe8);--soft:light-dark(#5b5a55,#b4b2aa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #1467c7;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--bar);color:var(--on);padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+h1{font:600 26px/1.05 "Barlow Semi Condensed",sans-serif;margin:0}
+header label{display:flex;align-items:center;gap:8px;font-weight:500}
+header select,header button,.load{min-height:44px;border:0;border-radius:4px;background:#fff6d6;color:var(--on);padding:0 14px;cursor:pointer}
+header select{font-size:16px;max-width:52vw}
+.load{display:inline-flex;align-items:center;background:var(--on);color:#fff;font-weight:500}
+.load input{position:absolute;opacity:0;width:1px;height:1px}
+.load:focus-within{outline:3px solid #1467c7;outline-offset:2px}
+input[type=range]{width:110px;accent-color:var(--on)}output{min-width:2.6em;font-weight:500}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--on)}
+</style>
+<header>
+  <h1>RIFT break viewer</h1>
+  <label>Object <select id="object"></select></label>
+  <label>Strength <input id="level" type="range" min="0" max="5" step="1" value="5"><output id="strength">12%</output></label>
+  <label><input id="keep" type="checkbox"> Keep damage</label>
+  <label><input id="slow" type="checkbox"> Slow motion</label>
+  <button id="again">Repeat shot</button><button id="repair">Repair</button>
+  <label class="load">Load model<input id="file" type="file" accept=".rift" multiple></label>
+</header>
+<style>
+main{position:relative;flex:1}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#views{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));pointer-events:none}
+.view{display:flex;flex-direction:column;justify-content:space-between;border-inline-end:2px solid var(--bar)}.view:last-child{border:0}
+.view select{pointer-events:auto;align-self:start;margin:10px;min-height:44px;max-width:calc(100% - 20px);border:0;border-radius:4px;padding:0 10px;font-weight:500;font-size:16px;background:var(--panel)}
+.view p{margin:10px;padding:8px 12px;border-radius:4px;background:var(--panel);align-self:start;max-width:calc(100% - 20px)}.view b{font:600 22px/1.1 "Barlow Semi Condensed",sans-serif;display:block}
+#note{flex:none;margin:0;padding:7px 16px;background:var(--on);color:#fff;font-size:15px}
+body.drop main::after{content:"Drop the .rift file to load it";position:absolute;inset:0;display:grid;place-items:center;background:#ffc61ae0;color:var(--on);font:600 32px "Barlow Semi Condensed",sans-serif}
+@media(max-width:700px){#views{grid-template-columns:none;grid-template-rows:repeat(3,minmax(0,1fr))}.view{flex-direction:row;align-items:start;border-inline-end:0;border-block-end:2px solid var(--bar)}.view p{font-size:14px}.view b{font-size:18px}h1{font-size:20px}header{gap:6px 10px;padding:8px 12px}}
+</style>
+<main><canvas id="scene" aria-label="Three copies of the object. Click one to shoot all three."></canvas>
+  <div id="views"></div></main>
+<p id="note" role="status">Loading the 3D engine and the physics ...</p>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","orbit":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js"}}</script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.js"></script>
+<script src="rift_core.js"></script><script src="objects.js"></script><script src="models.js"></script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "orbit";
+import RAPIER from "rapier";
+const $ = id => document.getElementById(id), note = t => { $("note").textContent = t; $("note").hidden = !t; };
+const HELP = "Click any copy to shoot all three. Drag to look around, scroll to zoom.";
+const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+// ---------------------------------------------------------------- data
+const unpack = (s, T) => new T(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer);
+const objects = (window.RIFT_OBJECTS || []).map(o => {
+  for (const k of ["xyz", "volume", "area", "samples", "hits", "vertices"]) o[k] = unpack(o[k], Float32Array);
+  o.faces = unpack(o.faces, Uint16Array); o.truth = unpack(o.truth, Uint8Array);
+  // Slabs are stored lying down. Stand them up so they are easy to shoot: no method knows about direction.
+  o.up = o.family === "slab";
+  o.toWorld = p => o.up ? [p[0], p[2], -p[1]] : p;
+  o.fromWorld = p => o.up ? [p[0], -p[2], p[1]] : p;
+  let low = 1e9; for (let i = 0; i < o.vertices.length; i += 3) low = Math.min(low, o.toWorld(o.vertices.slice(i, i + 3))[1]);
+  o.lift = .01 - low;
+  return o;
+});
+const NAMES = { wall: "Wall", slab: "Slab", l_corner: "Corner", pillar_square: "Square pillar", pillar_round: "Round pillar" };
+objects.forEach((o, i) => $("object").add(new Option(`${NAMES[o.family]} ${o.id}, ${o.text}`, i)));
+const methods = new Map([["teacher", { name: "Teacher simulation" }], ["rule", { name: "Radius rule" }], ["physics", { name: "Impact formula only" }]]);
+
+ort.env.wasm.numThreads = 1; ort.env.logLevel = "error";
+if (location.protocol !== "file:" && window.RIFT_LOCAL_WASM) ort.env.wasm.wasmPaths = { wasm: new URL(window.RIFT_LOCAL_WASM, location.href).href };
+async function addModel(how) {
+  if (how.format !== "rift-2" || !how.onnx) throw new Error("not a RIFT model file");
+  const session = await ort.InferenceSession.create(Uint8Array.from(atob(how.onnx), c => c.charCodeAt(0)));
+  methods.set("model:" + how.name, { name: "RIFT " + how.name, how, session });
+  fillMenus();
+  return "model:" + how.name;
+}
+
+// ---------------------------------------------------------------- picture
+const canvas = $("scene"), renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const camera = new THREE.PerspectiveCamera(38, 1, .05, 200), orbit = new OrbitControls(camera, canvas);
+orbit.enableDamping = !still; orbit.maxPolarAngle = 1.62; orbit.minDistance = 1;
+const PAINT = [0xd9622b, 0xf0a030, 0x2f7f9e, 0x8c4d7e, 0x6b944d, 0xbf3a46].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .85, flatShading: true }));
+const CONCRETE = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: .95, flatShading: true });
+const FLOOR = new THREE.MeshStandardMaterial({ color: 0xa3a097, roughness: 1 });
+const puff = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, "rgba(255,255,255,.55)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+
+// Who can touch whom: high half = what I am, low half = what I hit (1 floor, 2 standing part, 4 loose pieces).
+// A piece starts out wedged in its hole, so it ignores the standing part until it has moved clear of it.
+const GROUND = 0x10007, STANDING = 0x20004, LEAVING = 0x40005, FREE = 0x40007;
+class View {
+  constructor(box, choice) {
+    this.box = box; this.choice = choice;
+    this.menu = box.querySelector("select"); this.stat = box.querySelector("p");
+    this.menu.onchange = () => { this.choice = this.menu.value; repeat(); };
+    this.scene = new THREE.Scene();
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8577, 1.7));
+    const sun = new THREE.DirectionalLight(0xfff3dc, 2.6); sun.position.set(4, 9, 6); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, far: 30 }); sun.shadow.bias = -.0006;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), FLOOR); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+    this.scene.add(sun, floor); this.dust = [];
+  }
+  load(o) {
+    this.object = o; this.group && this.scene.remove(this.group); this.group = new THREE.Group(); this.scene.add(this.group);
+    this.cells = Array.from({ length: o.cells }, (_, c) => {
+      const from = o.vertexStart[c], to = o.vertexStart[c + 1], pos = new Float32Array(3 * (to - from));
+      for (let i = from; i < to; i++) { const p = o.toWorld(o.vertices.slice(3 * i, 3 * i + 3)); pos.set([p[0], p[1] + o.lift, p[2]], 3 * (i - from)); }
+      const mid = [0, 1, 2].map(k => { let s = 0; for (let i = k; i < pos.length; i += 3) s += pos[i]; return 3 * s / pos.length; });
+      for (let i = 0; i < pos.length; i++) pos[i] -= mid[i % 3];
+      const shape = new THREE.BufferGeometry(); shape.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      shape.setIndex(new THREE.BufferAttribute(o.faces.slice(o.faceStart[c], o.faceStart[c + 1]), 1));
+      const mesh = new THREE.Mesh(shape, CONCRETE); mesh.castShadow = mesh.receiveShadow = true; mesh.userData = { cell: c, mid, pos };
+      return mesh;
+    });
+    this.repair();
+  }
+  repair() {
+    this.world && this.world.free(); this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(40, .5, 40).setTranslation(0, -.5, 0).setFriction(.9).setCollisionGroups(GROUND));
+    this.fixed = new Map(); this.bodies = []; this.group.clear();
+    for (const m of this.cells) {
+      const { mid, pos, cell } = m.userData;
+      m.material = CONCRETE; m.position.set(...mid); m.quaternion.identity(); this.group.add(m);
+      const hull = RAPIER.ColliderDesc.convexHull(pos);
+      if (hull) this.fixed.set(cell, this.world.createCollider(hull.setTranslation(...mid).setCollisionGroups(STANDING)));
+    }
+    this.alive = new Uint8Array(this.object.cells).fill(1); this.graph = Rift.graph(this.object); this.say("Ready", "");
+  }
+  say(big, small) { const b = document.createElement("b"); b.textContent = big; this.stat.replaceChildren(b, small); }
+  async decide(hit, recorded, level) {
+    const o = this.object, g = this.graph, strength = o.strength[level], m = methods.get(this.choice), t = performance.now();
+    let label;
+    if (this.choice === "teacher") {
+      if (g.n < o.cells) return null;
+      label = Int32Array.from(o.truth.slice(256 * (6 * recorded + level), 256 * (6 * recorded + level + 1)));
+    } else if (this.choice === "rule") label = Rift.radiusRule(g, hit, strength);
+    else if (this.choice === "physics") label = Rift.physics(g, hit, level).label;
+    else label = (await Rift.network(ort, m.session, m.how, g, hit, level, strength)).label;
+    return { label, ms: performance.now() - t };
+  }
+  shatter(answer, point, shot, seed) {
+    if (!answer) { this.say("No answer", "The recorded simulation only knows the first hit."); return; }
+    const { label, ms } = answer, g = this.graph, o = this.object, lots = new Map();
+    let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - .5;
+    for (let i = 0; i < g.n; i++) if (label[i]) { lots.has(label[i]) || lots.set(label[i], []); lots.get(label[i]).push(g.ids[i]); }
+    let gone = 0; const all = o.volume.reduce((a, b) => a + b, 0);
+    for (const [k, ids] of lots) {
+      const mids = ids.map(c => this.cells[c].userData.mid), centre = [0, 1, 2].map(a => mids.reduce((x, m) => x + m[a], 0) / mids.length);
+      const away = new THREE.Vector3(...centre).sub(point), far = away.length(), fall = 1 / (1 + 2.2 * far);
+      const small = Math.min(2, Math.pow(12 / ids.length, .2));                    // light pieces fly further
+      const speed = shot.clone().multiplyScalar(Math.max(1.9, 4.6 * fall * small)).addScaledVector(away.normalize(), 1.6 * fall)
+        .add(new THREE.Vector3(rnd(), rnd() * .8 + .15, rnd()).multiplyScalar(1.3 * fall));
+      const spin = away.clone().cross(shot).multiplyScalar(-5 * fall).add(new THREE.Vector3(rnd(), rnd(), rnd()).multiplyScalar(7 * fall * small));
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...centre).setLinvel(speed.x, speed.y, speed.z)
+        .setAngvel({ x: spin.x, y: spin.y, z: spin.z }).setLinearDamping(.05).setAngularDamping(.25));
+      const holder = new THREE.Group(); holder.position.set(...centre); this.group.add(holder);
+      for (const c of ids) {
+        const mesh = this.cells[c], { mid, pos } = mesh.userData, at = mid.map((x, a) => x - centre[a]);
+        const old = this.fixed.get(c); if (old) { this.world.removeCollider(old, false); this.fixed.delete(c); }
+        // Slightly smaller than drawn, so neighbours that touch exactly do not explode apart.
+        const hull = RAPIER.ColliderDesc.convexHull(pos.map(x => x * .97));
+        if (hull) this.world.createCollider(hull.setTranslation(...at).setDensity(2400).setFriction(.75).setRestitution(.12).setCollisionGroups(LEAVING), body);
+        mesh.position.set(...at); mesh.material = PAINT[(k - 1) % PAINT.length]; holder.add(mesh); this.alive[c] = 0; gone += o.volume[c];
+      }
+      this.bodies.push([body, holder, new THREE.Vector3(...centre)]);
+    }
+    this.graph = Rift.graph(o, this.alive);
+    this.say(`${lots.size} loose piece${lots.size === 1 ? "" : "s"}`, `${(100 * gone / all).toFixed(1)}% of the volume` + (this.choice === "teacher" ? ", recorded" : `, ${ms.toFixed(0)} ms`));
+    if (lots.size && !still) this.cloud(point, shot);
+  }
+  cloud(point, shot) {
+    const n = 46, pos = new Float32Array(3 * n), move = [];
+    for (let i = 0; i < n; i++) { pos.set([point.x, point.y, point.z], 3 * i); move.push(new THREE.Vector3(Math.random() - .5, Math.random() - .3, Math.random() - .5).multiplyScalar(1.5).addScaledVector(shot, 1.3 * Math.random())); }
+    const shape = new THREE.BufferGeometry(); shape.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const cloud = new THREE.Points(shape, new THREE.PointsMaterial({ map: puff, size: .5, transparent: true, depthWrite: false, color: 0xd8d4c8, opacity: .8 }));
+    this.scene.add(cloud); this.dust.push({ cloud, move, age: 0 });
+  }
+  step(dt) {
+    this.world.timestep = dt; this.world.step();
+    for (const piece of this.bodies) {
+      const [body, holder, start] = piece, t = body.translation(), r = body.rotation();
+      if (start && start.distanceTo(t) > .45) { for (let i = 0; i < body.numColliders(); i++) body.collider(i).setCollisionGroups(FREE); piece[2] = null; }
+      holder.position.set(t.x, t.y, t.z); holder.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+    this.dust = this.dust.filter(d => {
+      d.age += dt; const p = d.cloud.geometry.attributes.position;
+      d.move.forEach((m, i) => { m.multiplyScalar(1 - 1.8 * dt); p.setXYZ(i, p.getX(i) + m.x * dt, p.getY(i) + m.y * dt, p.getZ(i) + m.z * dt); });
+      p.needsUpdate = true; d.cloud.material.opacity = .8 * Math.max(0, 1 - d.age / 1.6); d.cloud.material.size = .5 + d.age * .7;
+      if (d.age > 1.6) { this.scene.remove(d.cloud); d.cloud.geometry.dispose(); d.cloud.material.dispose(); return false; }
+      return true;
+    });
+  }
+}
+const views = [];
+function fillMenus() {
+  for (const v of views) { v.menu.replaceChildren(...[...methods].map(([k, m]) => new Option(m.name, k))); v.menu.value = v.choice; }
+}
+
+// ---------------------------------------------------------------- shooting
+let last = null, busy = false;
+async function shoot(point, shot) {
+  if (busy) return; busy = true; last = { point, shot };
+  const o = objects[$("object").value], level = +$("level").value;
+  if (!$("keep").checked) views.forEach(v => v.bodies.length && v.repair());
+  const p = o.fromWorld([point.x, point.y - o.lift, point.z]);
+  let hit = p.map((x, k) => (x - o.offset[k]) / o.scale), recorded = 0;
+  if (views.some(v => v.choice === "teacher")) {
+    // The simulation was recorded for 50 hits. Move the shot to the nearest one, for every method.
+    let best = 1e9;
+    for (let h = 0; h < 50; h++) { const d = Math.hypot(...hit.map((x, k) => x - o.hits[3 * h + k])); if (d < best) { best = d; recorded = h; } }
+    hit = Array.from(o.hits.slice(3 * recorded, 3 * recorded + 3));
+    const w = o.toWorld(hit.map((x, k) => x * o.scale + o.offset[k])); point = new THREE.Vector3(w[0], w[1] + o.lift, w[2]);
+  }
+  try {
+    const answers = [];
+    for (const v of views) answers.push(await v.decide(hit, recorded, level));
+    views.forEach((v, i) => v.shatter(answers[i], point, shot, 1 + recorded * 97 + level));
+    note(HELP);
+  } catch (e) { console.error(e); note("That shot failed: " + e.message); }
+  busy = false;
+}
+const repeat = () => last && shoot(last.point, last.shot);
+const ray = new THREE.Raycaster(); let down = null;
+canvas.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
+canvas.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  for (const v of views) {
+    const r = v.box.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+    camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+    ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - r.left) / r.width - 1, 1 - 2 * (e.clientY - r.top) / r.height), camera);
+    const h = ray.intersectObjects(v.cells.filter(m => $("keep").checked ? v.alive[m.userData.cell] : true), false)[0];
+    if (h) shoot(h.point.clone(), ray.ray.direction.clone());
+  }
+});
+function open() {
+  const o = objects[$("object").value]; views.forEach(v => v.load(o));
+  const box = new THREE.Box3().setFromObject(views[0].group), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const wide = innerWidth > 700, reach = Math.max(size.y * 1.25, size.x * (wide ? 1.7 : .95), size.z * 1.2);
+  orbit.target.copy(mid); camera.position.copy(mid).add(new THREE.Vector3(.55, .28, 1).normalize().multiplyScalar(reach * 1.75)); orbit.update();
+  last = null;
+}
+$("object").onchange = open;
+$("level").oninput = () => $("strength").textContent = 2 * (1 + +$("level").value) + "%";
+$("level").onchange = () => $("keep").checked || repeat();
+$("again").onclick = repeat; $("repair").onclick = () => views.forEach(v => v.repair());
+async function take(files) {
+  for (const f of files) try { views[2].choice = await addModel(JSON.parse(await f.text())); fillMenus(); note(`Loaded ${f.name}.`); repeat(); }
+  catch (e) { note(`${f.name} could not be loaded: ${e.message}. Make one with Ship_Model.cmd.`); }
+}
+$("file").onchange = e => take(e.target.files);
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drop"); });
+addEventListener("dragleave", e => e.relatedTarget || document.body.classList.remove("drop"));
+addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("drop"); take(e.dataTransfer.files); });
+
+// ---------------------------------------------------------------- start
+let clock = performance.now(), owed = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  owed = Math.min(.05, owed + (now - clock) / 1000 * ($("slow").checked ? .2 : 1)); clock = now;
+  while (owed >= 1 / 120) { views.forEach(v => v.step(1 / 120)); owed -= 1 / 120; }
+  orbit.update();
+  const all = canvas.parentElement.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio);
+  if (canvas.width !== Math.round(all.width * dpr) || canvas.height !== Math.round(all.height * dpr)) { renderer.setPixelRatio(dpr); renderer.setSize(all.width, all.height, false); }
+  renderer.setScissorTest(true);
+  const sky = getComputedStyle(document.body).backgroundColor;
+  for (const v of views) {
+    const r = v.box.getBoundingClientRect(), y = all.bottom - r.bottom;
+    renderer.setViewport(r.left - all.left, y, r.width, r.height); renderer.setScissor(r.left - all.left, y, r.width, r.height);
+    camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+    v.scene.background = new THREE.Color(sky); v.scene.fog = new THREE.Fog(v.scene.background, 14, 45);
+    renderer.render(v.scene, camera);
+  }
+}
+try {
+  if (!objects.length) throw new Error("objects.js is missing. Run scripts/viewer_objects.py");
+  await RAPIER.init();
+  for (const choice of ["teacher", "rule", "physics"]) {
+    const box = document.createElement("div"); box.className = "view";
+    const menu = document.createElement("select"); menu.setAttribute("aria-label", "Method for this copy");
+    box.append(menu, document.createElement("p")); $("views").append(box); views.push(new View(box, choice));
+  }
+  fillMenus(); open(); requestAnimationFrame(frame); note("Loading the models ...");
+  for (const how of window.RIFT_MODELS || []) try { views[2].choice = await addModel(how); fillMenus(); } catch (e) { console.error(how.name, e); }
+  note(HELP);
+  const o = objects[0], w = o.toWorld([0, 1, 2].map(k => o.hits[k] * o.scale + o.offset[k]));
+  setTimeout(() => last || shoot(new THREE.Vector3(w[0], w[1] + o.lift, w[2]), new THREE.Vector3(.12, .02, 1).normalize()), 600);   // from behind, so the first shot comes towards you
+} catch (e) { console.error(e); note("Could not start: " + e.message); }
+window.riftReady = true; window.riftViews = views;
+</script></body></html>
