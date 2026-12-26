@@ -40,6 +40,7 @@ class Program {
     bool usePhysics = t[7] == "1";
     var samples = F(t[5]); var sigma = F(t[6]);
     using var o = new StreamWriter(a[2]);
+    if (a[0] == "features") o.WriteLine(S(Inputs.Pairs(g)));
     double ms = 0; int timed = 0; var w = System.Diagnostics.Stopwatch.StartNew();
     var impact = new ImpactPhysics(g, samples, g.N);
     Console.Write(w.Elapsed.TotalMilliseconds.ToString(CultureInfo.InvariantCulture) + " ");
@@ -49,7 +50,7 @@ class Program {
         w.Restart();
         var x = new Inputs(g, h[0], h[1], h[2], h[3], usePhysics ? impact.Hit(h[0], h[1], h[2], sigma[(int)h[4]]) : null);
         if (k > 24) { ms += w.Elapsed.TotalMilliseconds; timed++; }   // skip warm-up
-        o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Pairs)); o.WriteLine(S(x.Link));
+        o.WriteLine(S(x.Cell)); o.WriteLine(S(x.Adjacency)); o.WriteLine(S(x.Link));
         o.WriteLine(string.Join(" ", Fragments.FromRadius(g, h[0], h[1], h[2], h[3])));
       } else {
         var l = F(p[1]); var d = F(p[2]);
@@ -74,7 +75,7 @@ def main():
     physics, times, worst, count, same, rule_same = model.cfg["physics"], {}, 0., 0, 0, 0
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
-    net = onnxruntime.InferenceSession(to_onnx(model), options)
+    shape_net, net = (onnxruntime.InferenceSession(x, options) for x in to_onnx(model))
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "app").mkdir()
@@ -110,12 +111,16 @@ def main():
             adj[u, v] = adj[v, u] = 1
             touching = np.bincount(links.ravel(), np.repeat(area, 2), 256)
             answers = []
+            start = time.perf_counter()
+            heed = shape_net.run(None, dict(pairs=nums(got[0], 256, 256, 3)))[0]
+            times.setdefault("network, once per object", []).append(1000 * (time.perf_counter() - start))
+            got = got[1:]
             for j, (h, k) in enumerate(cases):
-                feed = dict(cells=nums(got[5*j], 256, -1), adjacency=nums(got[5*j+1], 256, 256), pairs=nums(got[5*j+2], 256, 256, 3),
-                            links=nums(got[5*j+3], len(links), -1), u=u, v=v)
+                feed = dict(cells=nums(got[4*j], 256, -1), adjacency=nums(got[4*j+1], 256, 256), heed=heed,
+                            links=nums(got[4*j+2], len(links), -1), u=u, v=v)
                 start = time.perf_counter()
                 link = net.run(["link"], feed)[0]
-                times.setdefault("network", []).append(1000 * (time.perf_counter() - start))
+                times.setdefault("network, per hit", []).append(1000 * (time.perf_counter() - start))
                 row = 6 * h + k
                 g = dict(xyz=t(xyz), volume=t(volume), links=torch.as_tensor(links)[None], area=t(area), area_mean=t(area.mean()),
                          adj=t(adj / adj.sum(1, keepdims=True)), geo=t(np.stack((touching / volume ** (2 / 3) / 5, adj.sum(1) / 12), -1)),
@@ -125,7 +130,7 @@ def main():
                 worst = max(worst, float(np.abs(want - link).max()))
                 answers.append(link)
                 expected = fragments(links, (zone[row][u] != zone[row][v])[None], volume.astype(float))[0]
-                rule_same += np.array_equal(expected, np.array(got[5*j+4].split(), int))
+                rule_same += np.array_equal(expected, np.array(got[4*j+3].split(), int))
             weight = model.cfg["pos_weight"]
             tail = f"{DECODE['cut']} {DECODE['join']} {weight}"
             lines = csharp("group", head + [f"0 0 0|{text(a)}|{tail}" for a in answers])
