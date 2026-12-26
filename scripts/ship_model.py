@@ -124,15 +124,19 @@ def ship(path, name=None, unity=None, decode=DECODE):
     return done, how
 
 
+def put_viewer_beside_models():
+    VIEWER.mkdir(parents=True, exist_ok=True)
+    for f in ("index.html", "rift_core.js"):
+        shutil.copy(ROOT / "viewer" / f, VIEWER / f)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("model", type=Path)
     parser.add_argument("--name")
     parser.add_argument("--unity", type=Path)
     args = parser.parse_args()
-    for f in ("index.html", "rift_core.js"):                 # keep the viewer beside its models up to date
-        VIEWER.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / "viewer" / f, VIEWER / f)
+    put_viewer_beside_models()
     done, how = ship(args.model, args.name, args.unity)
     print(f"{how['name']}: {how['parameters']:,} parameters")
     for d in done:
