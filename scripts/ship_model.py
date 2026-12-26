@@ -5,7 +5,7 @@
 
 Or drag a model.pt file onto Ship_Model.cmd. It writes
     outputs/viewer/models/<name>.rift            drop it into the viewer page (outputs/viewer/index.html)
-    <unity>/Assets/RiftDemo/Models/<name>.onnx   and .json, picked up by the demo scene (key M switches)
+    <unity>/Assets/RiftDemo/Models/<name>.onnx   with _shape.onnx and .json, picked up by the demo scene (key M switches)
 A .rift file is plain JSON: the ONNX network plus the settings needed to read its answers.
 """
 import argparse
@@ -27,20 +27,32 @@ VIEWER = ROOT / "outputs/viewer"
 DECODE = dict(outline="link", cut=.25, join=-.25)
 
 
-class OneHit(nn.Module):
-    """BigModel for a single hit, in plain matrix multiplies that Unity and the browser can run."""
+class ShapePart(nn.Module):
+    """The part of BigModel that only depends on the object: how much every cell heeds every other.
+    Runs once per object (and again after damage), not once per hit."""
     def __init__(self, model):
         super().__init__()
         self.m = model
 
-    def forward(self, cells, links, pairs, adjacency, u, v):
+    def forward(self, pairs):
+        pair = self.m.pair(pairs)
+        return torch.cat([b.bias(pair) for b in self.m.blocks], -1).permute(2, 0, 1)      # blocks x heads, N, N
+
+
+class HitPart(nn.Module):
+    """The rest, for a single hit, in plain matrix multiplies that Unity and the browser can run."""
+    def __init__(self, model):
+        super().__init__()
+        self.m = model
+
+    def forward(self, cells, links, heed, adjacency, u, v):
         m = self.m
-        x, pair = m.encode(cells), m.pair(pairs)
-        for b in m.blocks:
+        x = m.encode(cells)
+        for i, b in enumerate(m.blocks):
             y = b.norm1(x)
             w = y.shape[-1]
             q, k, val = (t.reshape(-1, b.heads, w // b.heads).permute(1, 0, 2) for t in b.qkv(y).split(w, -1))
-            score = q @ k.transpose(1, 2) / (w // b.heads) ** .5 + b.bias(pair).permute(2, 0, 1)
+            score = q @ k.transpose(1, 2) / (w // b.heads) ** .5 + heed[i * b.heads:(i + 1) * b.heads]
             look = (torch.softmax(score, -1) @ val).permute(1, 0, 2).reshape(-1, w)
             x = x + b.out(look) + b.near(adjacency @ y)
             x = x + b.down(nn.functional.gelu(b.up(b.norm2(x))))
@@ -50,35 +62,43 @@ class OneHit(nn.Module):
 
 
 def to_onnx(model):
+    """Two ONNX files as bytes: (shape part, hit part)."""
     n, l, p = 7, 11, 3 * model.cfg["physics"]
-    example = (torch.rand(n, CELL + p), torch.rand(l, LINK + p), torch.rand(n, n, 3), torch.rand(n, n),
-               torch.randint(0, n, (l,)), torch.randint(0, n, (l,)))
-    names = ["cells", "links", "pairs", "adjacency", "u", "v"]
-    axes = dict(cells={0: "n"}, links={0: "l"}, pairs={0: "n", 1: "n"}, adjacency={0: "n", 1: "n"},
-                u={0: "l"}, v={0: "l"}, link={0: "l"}, body={0: "n"})
-    out = io.BytesIO()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        # The older exporter needs no extra package, so this also runs in the GPU training environment.
-        torch.onnx.export(OneHit(model).eval(), example, out, input_names=names, output_names=["link", "body"],
-                          dynamic_axes=axes, opset_version=17, dynamo=False)
-    return out.getvalue()
+    heed = sum(b.heads for b in model.blocks)
+
+    def export(part, example, inputs, outputs, axes):
+        out = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # The older exporter needs no extra package, so this also runs in the GPU training environment.
+            torch.onnx.export(part.eval(), example, out, input_names=inputs, output_names=outputs,
+                              dynamic_axes=axes, opset_version=17, dynamo=False)
+        return out.getvalue()
+    square = {0: "n", 1: "n"}
+    shape = export(ShapePart(model), (torch.rand(n, n, 3),), ["pairs"], ["heed"], dict(pairs=square, heed={1: "n", 2: "n"}))
+    hit = export(HitPart(model), (torch.rand(n, CELL + p), torch.rand(l, LINK + p), torch.rand(heed, n, n), torch.rand(n, n),
+                                  torch.randint(0, n, (l,)), torch.randint(0, n, (l,))),
+                 ["cells", "links", "heed", "adjacency", "u", "v"], ["link", "body"],
+                 dict(cells={0: "n"}, links={0: "l"}, heed={1: "n", 2: "n"}, adjacency=square, u={0: "l"}, v={0: "l"},
+                      link={0: "l"}, body={0: "n"}))
+    return shape, hit
 
 
 def ship(path, name=None, unity=None, decode=DECODE):
     path = Path(path)
     model = load(path)
     name = name or path.parent.name
-    how = dict(name=name, format="rift-2", physics=model.cfg["physics"], posWeight=model.cfg["pos_weight"], **decode,
+    how = dict(name=name, format="rift-3", physics=model.cfg["physics"], posWeight=model.cfg["pos_weight"], **decode,
                parameters=sum(p.numel() for p in model.parameters()), hidden=model.cfg["holdout"])
     result = path.parent / "result.json"
     if result.exists():
         final = json.loads(result.read_text())["final"]["slab"]
         how["slabARI"] = round(max(s["ari"] for s in final.values()), 3)
-    onnx = to_onnx(model)
+    shape, hit = to_onnx(model)
+    text = lambda data: base64.b64encode(data).decode()
     folder = VIEWER / "models"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{name}.rift").write_text(json.dumps(dict(how, onnx=base64.b64encode(onnx).decode())))
+    (folder / f"{name}.rift").write_text(json.dumps(dict(how, shape=text(shape), hit=text(hit))))
     done = [folder / f"{name}.rift"]
     # The page may not list a folder by itself, so keep all shipped models in one script, newest last.
     shipped = sorted(folder.glob("*.rift"), key=lambda f: f.stat().st_mtime)
@@ -89,7 +109,8 @@ def ship(path, name=None, unity=None, decode=DECODE):
             raise SystemExit(f"{unity} is not a Unity project (no Assets folder)")
         target = assets / "RiftDemo/Models"
         target.mkdir(parents=True, exist_ok=True)
-        (target / f"{name}.onnx").write_bytes(onnx)
+        (target / f"{name}_shape.onnx").write_bytes(shape)
+        (target / f"{name}.onnx").write_bytes(hit)
         (target / f"{name}.json").write_text(json.dumps(how))
         done += [target / f"{name}.onnx"]
     return done, how

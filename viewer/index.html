@@ -79,9 +79,9 @@ const methods = new Map([["teacher", { name: "Teacher simulation" }], ["rule", {
 ort.env.wasm.numThreads = 1; ort.env.logLevel = "error";
 if (location.protocol !== "file:" && window.RIFT_LOCAL_WASM) ort.env.wasm.wasmPaths = { wasm: new URL(window.RIFT_LOCAL_WASM, location.href).href };
 async function addModel(how) {
-  if (how.format !== "rift-2" || !how.onnx) throw new Error("not a RIFT model file");
-  const session = await ort.InferenceSession.create(Uint8Array.from(atob(how.onnx), c => c.charCodeAt(0)));
-  methods.set("model:" + how.name, { name: "RIFT " + how.name, how, session });
+  if (how.format !== "rift-3") throw new Error("not a RIFT model file");
+  const read = s => ort.InferenceSession.create(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+  methods.set("model:" + how.name, { name: "RIFT " + how.name, how, net: { shape: await read(how.shape), hit: await read(how.hit) } });
   fillMenus();
   return "model:" + how.name;
 }
@@ -146,7 +146,7 @@ class View {
       label = Int32Array.from(o.truth.slice(256 * (6 * recorded + level), 256 * (6 * recorded + level + 1)));
     } else if (this.choice === "rule") label = Rift.radiusRule(g, hit, strength);
     else if (this.choice === "physics") label = Rift.physics(g, hit, level).label;
-    else label = (await Rift.network(ort, m.session, m.how, g, hit, level, strength)).label;
+    else label = (await Rift.network(ort, m.net, m.how, g, hit, level, strength)).label;
     return { label, ms: performance.now() - t };
   }
   shatter(answer, point, shot, seed) {

@@ -49,7 +49,7 @@ namespace Rift
     public class Inputs
     {
         public readonly int CellFeatures = 9, LinkFeatures = 11;
-        public float[] Cell, Adjacency, Pairs, Link;
+        public float[] Cell, Adjacency, Link;
 
         /// physics may be null: then the network only gets the shape and the hit.
         public Inputs(CellGraph g, float hx, float hy, float hz, float strength, ImpactPhysics.Answer physics = null)
@@ -112,19 +112,6 @@ namespace Rift
                 Cell[k + 11] = physics.Label[i] != 0 ? 1 : 0;
             }
 
-            // For every two cells: distance in cell widths (two forms), and whether they touch.
-            Pairs = new float[3 * n * n];
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < n; j++)
-                {
-                    float gap = Length(g.Xyz[3 * i] - g.Xyz[3 * j], g.Xyz[3 * i + 1] - g.Xyz[3 * j + 1],
-                        g.Xyz[3 * i + 2] - g.Xyz[3 * j + 2]) / width;
-                    Pairs[3 * (i * n + j)] = gap / 5;
-                    Pairs[3 * (i * n + j) + 1] = (float)Math.Exp(-gap);
-                }
-            for (int e = 0; e < g.L; e++)
-                Pairs[3 * (g.U[e] * n + g.V[e]) + 2] = Pairs[3 * (g.V[e] * n + g.U[e]) + 2] = 1;
-
             // Row i averages over the neighbours of cell i.
             Adjacency = new float[n * n];
             for (int e = 0; e < g.L; e++)
@@ -157,6 +144,28 @@ namespace Rift
                 Link[k + 12] = (float)(Math.Abs(ru - rv) / Math.Max(ru + rv, 1e-12));
                 Link[k + 13] = (physics.Label[g.U[e]] != 0) != (physics.Label[g.V[e]] != 0) ? 1 : 0;
             }
+        }
+
+        /// For every two cells: distance in cell widths (two forms), and whether they touch.
+        /// Depends on the object only, so its part of the network runs once per object, not per hit.
+        public static float[] Pairs(CellGraph g)
+        {
+            int n = g.N;
+            float total = 0;
+            foreach (float v in g.Volume) total += v;
+            float width = (float)Math.Pow(total / n, 1.0 / 3.0);
+            var pairs = new float[3 * n * n];
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++)
+                {
+                    float gap = Length(g.Xyz[3 * i] - g.Xyz[3 * j], g.Xyz[3 * i + 1] - g.Xyz[3 * j + 1],
+                        g.Xyz[3 * i + 2] - g.Xyz[3 * j + 2]) / width;
+                    pairs[3 * (i * n + j)] = gap / 5;
+                    pairs[3 * (i * n + j) + 1] = (float)Math.Exp(-gap);
+                }
+            for (int e = 0; e < g.L; e++)
+                pairs[3 * (g.U[e] * n + g.V[e]) + 2] = pairs[3 * (g.V[e] * n + g.U[e]) + 2] = 1;
+            return pairs;
         }
 
         static float Length(float x, float y, float z) => (float)Math.Sqrt(x * x + y * y + z * z);

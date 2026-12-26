@@ -112,15 +112,10 @@
       if (p) row.push(depth(p.r[i]), p.r[i] / top, p.label[i] ? 1 : 0);
       cell.set(row, i * C);
     }
-    const adj = new Float32Array(n * n), pair = new Float32Array(3 * n * n);
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const gap = len(g.xyz[3 * i] - g.xyz[3 * j], g.xyz[3 * i + 1] - g.xyz[3 * j + 1], g.xyz[3 * i + 2] - g.xyz[3 * j + 2]) / width;
-      pair[3 * (i * n + j)] = gap / 5; pair[3 * (i * n + j) + 1] = Math.exp(-gap);
-    }
+    const adj = new Float32Array(n * n);
     for (let e = 0; e < l; e++) {
       const u = g.u[e], v = g.v[e], a = 3 * u, b = 3 * v;
       adj[u * n + v] = 1 / degree[u]; adj[v * n + u] = 1 / degree[v];
-      pair[3 * (u * n + v) + 2] = pair[3 * (v * n + u) + 2] = 1;
       const radius = len((g.xyz[a] + g.xyz[b]) / 2 - hit[0], (g.xyz[a + 1] + g.xyz[b + 1]) / 2 - hit[1], (g.xyz[a + 2] + g.xyz[b + 2]) / 2 - hit[2]);
       const row = [g.area[e] / meanArea, 10 * len(g.xyz[a] - g.xyz[b], g.xyz[a + 1] - g.xyz[b + 1], g.xyz[a + 2] - g.xyz[b + 2]),
         radius, radius / width, power];
@@ -129,7 +124,18 @@
       if (p) row.push(depth(p.jump[e]), p.jump[e] / Math.max(p.r[u] + p.r[v], 1e-12), (p.label[u] !== 0) !== (p.label[v] !== 0) ? 1 : 0);
       link.set(row, e * G);
     }
-    return { cell, link, pair, adj, n, l, C, G };
+    return { cell, link, adj, n, l, C, G };
+  }
+
+  /** For every two cells: distance in cell widths (two forms), and whether they touch. */
+  function pairs(g) {
+    const n = g.n, out = new Float32Array(3 * n * n), width = Math.cbrt(g.volume.reduce((a, b) => a + b, 0) / n);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const gap = len(g.xyz[3 * i] - g.xyz[3 * j], g.xyz[3 * i + 1] - g.xyz[3 * j + 1], g.xyz[3 * i + 2] - g.xyz[3 * j + 2]) / width;
+      out[3 * (i * n + j)] = gap / 5; out[3 * (i * n + j) + 1] = Math.exp(-gap);
+    }
+    for (let e = 0; e < g.u.length; e++) out[3 * (g.u[e] * n + g.v[e]) + 2] = out[3 * (g.v[e] * n + g.u[e]) + 2] = 1;
+    return out;
   }
 
   /** Two steps: draw the hole, then join the loose cells by their strongest average bond. */
@@ -159,12 +165,15 @@
   }
 
   /** Run a loaded ONNX model on one hit. `ort` is onnxruntime (web or node). */
-  async function network(ort, session, how, g, hit, level, strength) {
+  async function network(ort, model, how, g, hit, level, strength) {
     const f = features(g, hit, level, strength, how.physics), T = ort.Tensor;
+    // How cells heed each other depends on the object only: keep it until the object changes.
+    g.heed = g.heed || new Map();
+    if (!g.heed.has(model)) g.heed.set(model, (await model.shape.run({ pairs: new T("float32", pairs(g), [f.n, f.n, 3]) })).heed);
     const ends = a => new T("int64", BigInt64Array.from(a, BigInt), [f.l]);
-    const out = await session.run({
+    const out = await model.hit.run({
       cells: new T("float32", f.cell, [f.n, f.C]), links: new T("float32", f.link, [f.l, f.G]),
-      pairs: new T("float32", f.pair, [f.n, f.n, 3]), adjacency: new T("float32", f.adj, [f.n, f.n]), u: ends(g.u), v: ends(g.v)
+      heed: g.heed.get(model), adjacency: new T("float32", f.adj, [f.n, f.n]), u: ends(g.u), v: ends(g.v)
     });
     return { label: decode(g, out.link.data, out.body.data, how), link: out.link.data, body: out.body.data, inputs: f };
   }
