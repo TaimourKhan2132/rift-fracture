@@ -18,9 +18,18 @@ namespace Rift
         class ObjectFile
         {
             public int id, cells;
-            public float scale, posWeight, cut, join;
-            public float[] offset, xyz, volume, area, vertices;
+            public float scale;
+            public float[] offset, xyz, volume, area, vertices, samples, sigma;
             public int[] u, v, vertexStart;
+        }
+
+        /// Written by ship_model.py beside every model: how to read its answers.
+        [Serializable]
+        class ModelFile
+        {
+            public string name;
+            public bool physics;
+            public float posWeight, cut, join;
         }
 
         public Method method;
@@ -32,16 +41,22 @@ namespace Rift
         CellGraph graph;               // the cells still standing
         GameObject[] cells;
         Worker worker;
+        ModelFile how;
+        ImpactPhysics impact;          // rebuilt whenever the object changes
         Material standing, loose;
         readonly List<GameObject> debris = new List<GameObject>();
 
-        public void Build(TextAsset json, ModelAsset model, Material standingMaterial, Material looseMaterial)
+        public void Build(TextAsset json, ModelAsset model, TextAsset settings, Material standingMaterial, Material looseMaterial)
         {
             file = JsonUtility.FromJson<ObjectFile>(json.text);
             standing = standingMaterial;
             loose = looseMaterial;
             // CPU backend: correct on every machine we tested (decision D4), and small graphs are fastest there.
-            if (method == Method.Network) worker = new Worker(ModelLoader.Load(model), BackendType.CPU);
+            if (method == Method.Network)
+            {
+                how = JsonUtility.FromJson<ModelFile>(settings.text);
+                worker = new Worker(ModelLoader.Load(model), BackendType.CPU);
+            }
             cells = new GameObject[file.cells];
             for (int i = 0; i < file.cells; i++)
             {
@@ -88,6 +103,7 @@ namespace Rift
                 U = file.u, V = file.v, Area = file.area, Original = new int[file.cells]
             };
             for (int i = 0; i < file.cells; i++) graph.Original[i] = i;
+            impact = null;
             LastPieces = 0;
             LastMilliseconds = 0;
         }
@@ -133,27 +149,35 @@ namespace Rift
             LastPieces = bodies.Count;
             var keep = label;
             graph = graph.Keep(i => keep[i] == 0);
+            impact = null;
         }
 
         int[] Pieces(Vector3 hit, float strength)
         {
             if (method == Method.RadiusRule) return Fragments.FromRadius(graph, hit.x, hit.y, hit.z, strength);
-            var x = new Inputs(graph, hit.x, hit.y, hit.z, strength);
-            using var cell = new Tensor<float>(new TensorShape(graph.N, Inputs.CellFeatures), x.Cell);
+            ImpactPhysics.Answer physics = null;
+            if (how.physics)
+            {
+                if (impact == null) impact = new ImpactPhysics(graph, file.samples, file.cells);
+                int level = Mathf.Clamp(Mathf.RoundToInt(strength / .02f) - 1, 0, file.sigma.Length - 1);
+                physics = impact.Hit(hit.x, hit.y, hit.z, file.sigma[level]);
+            }
+            var x = new Inputs(graph, hit.x, hit.y, hit.z, strength, physics);
+            using var cell = new Tensor<float>(new TensorShape(graph.N, x.CellFeatures), x.Cell);
             using var near = new Tensor<float>(new TensorShape(graph.N, graph.N), x.Adjacency);
-            using var gap = new Tensor<float>(new TensorShape(graph.N, graph.N), x.Gap);
-            using var link = new Tensor<float>(new TensorShape(graph.L, Inputs.LinkFeatures), x.Link);
+            using var pairs = new Tensor<float>(new TensorShape(graph.N, graph.N, 3), x.Pairs);
+            using var link = new Tensor<float>(new TensorShape(graph.L, x.LinkFeatures), x.Link);
             using var u = new Tensor<int>(new TensorShape(graph.L), graph.U);
             using var v = new Tensor<int>(new TensorShape(graph.L), graph.V);
             worker.SetInput("cells", cell);
             worker.SetInput("adjacency", near);
-            worker.SetInput("gap", gap);
+            worker.SetInput("pairs", pairs);
             worker.SetInput("links", link);
             worker.SetInput("u", u);
             worker.SetInput("v", v);
             worker.Schedule();
             float[] broke = (worker.PeekOutput("link") as Tensor<float>).DownloadToArray();
-            return Fragments.FromNetwork(graph, broke, file.cut, file.join, file.posWeight);
+            return Fragments.FromNetwork(graph, broke, how.cut, how.join, how.posWeight);
         }
 
         void OnDestroy()
