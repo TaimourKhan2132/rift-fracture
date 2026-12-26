@@ -45,6 +45,7 @@ namespace Rift
                 .Where(p => System.IO.File.Exists(System.IO.Path.ChangeExtension(p, ".json")))
                 .OrderBy(System.IO.File.GetLastWriteTime).ToArray();
             demo.models = found.Select(AssetDatabase.LoadAssetAtPath<ModelAsset>).ToArray();
+            demo.shapeModels = found.Select(p => AssetDatabase.LoadAssetAtPath<ModelAsset>(p.Replace(".onnx", "_shape.onnx"))).ToArray();
             demo.settings = found.Select(p => AssetDatabase.LoadAssetAtPath<TextAsset>(System.IO.Path.ChangeExtension(p, ".json"))).ToArray();
             EditorUtility.SetDirty(demo);
             Debug.Log($"[RIFT] {found.Length} models: {string.Join(", ", demo.models.Select(m => m.name))}");

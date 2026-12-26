@@ -40,13 +40,14 @@ namespace Rift
         ObjectFile file;
         CellGraph graph;               // the cells still standing
         GameObject[] cells;
-        Worker worker;
+        Worker worker, shapeWorker;    // shapeWorker runs once per object, worker once per hit
+        Tensor<float> heed;            // its answer: how much every cell heeds every other
         ModelFile how;
         ImpactPhysics impact;          // rebuilt whenever the object changes
         Material standing, loose;
         readonly List<GameObject> debris = new List<GameObject>();
 
-        public void Build(TextAsset json, ModelAsset model, TextAsset settings, Material standingMaterial, Material looseMaterial)
+        public void Build(TextAsset json, ModelAsset model, ModelAsset shapeModel, TextAsset settings, Material standingMaterial, Material looseMaterial)
         {
             file = JsonUtility.FromJson<ObjectFile>(json.text);
             standing = standingMaterial;
@@ -56,6 +57,7 @@ namespace Rift
             {
                 how = JsonUtility.FromJson<ModelFile>(settings.text);
                 worker = new Worker(ModelLoader.Load(model), BackendType.CPU);
+                shapeWorker = new Worker(ModelLoader.Load(shapeModel), BackendType.CPU);
             }
             cells = new GameObject[file.cells];
             for (int i = 0; i < file.cells; i++)
@@ -103,7 +105,7 @@ namespace Rift
                 U = file.u, V = file.v, Area = file.area, Original = new int[file.cells]
             };
             for (int i = 0; i < file.cells; i++) graph.Original[i] = i;
-            impact = null;
+            Changed();
             LastPieces = 0;
             LastMilliseconds = 0;
         }
@@ -149,29 +151,48 @@ namespace Rift
             LastPieces = bodies.Count;
             var keep = label;
             graph = graph.Keep(i => keep[i] == 0);
+            Changed();
+            if (method == Method.Network && graph.N >= 8 && graph.L >= 2) PrepareObject();   // now, so the next shot is fast
+        }
+
+        /// The object is different now: everything computed once per object must be computed again.
+        void Changed()
+        {
             impact = null;
+            heed?.Dispose();
+            heed = null;
+        }
+
+        void PrepareObject()
+        {
+            if (how.physics && impact == null) impact = new ImpactPhysics(graph, file.samples, file.cells);
+            if (heed != null) return;
+            using var pairs = new Tensor<float>(new TensorShape(graph.N, graph.N, 3), Inputs.Pairs(graph));
+            shapeWorker.SetInput("pairs", pairs);
+            shapeWorker.Schedule();
+            var answer = shapeWorker.PeekOutput("heed") as Tensor<float>;
+            heed = new Tensor<float>(answer.shape, answer.DownloadToArray());
         }
 
         int[] Pieces(Vector3 hit, float strength)
         {
             if (method == Method.RadiusRule) return Fragments.FromRadius(graph, hit.x, hit.y, hit.z, strength);
+            PrepareObject();
             ImpactPhysics.Answer physics = null;
             if (how.physics)
             {
-                if (impact == null) impact = new ImpactPhysics(graph, file.samples, file.cells);
                 int level = Mathf.Clamp(Mathf.RoundToInt(strength / .02f) - 1, 0, file.sigma.Length - 1);
                 physics = impact.Hit(hit.x, hit.y, hit.z, file.sigma[level]);
             }
             var x = new Inputs(graph, hit.x, hit.y, hit.z, strength, physics);
             using var cell = new Tensor<float>(new TensorShape(graph.N, x.CellFeatures), x.Cell);
             using var near = new Tensor<float>(new TensorShape(graph.N, graph.N), x.Adjacency);
-            using var pairs = new Tensor<float>(new TensorShape(graph.N, graph.N, 3), x.Pairs);
             using var link = new Tensor<float>(new TensorShape(graph.L, x.LinkFeatures), x.Link);
             using var u = new Tensor<int>(new TensorShape(graph.L), graph.U);
             using var v = new Tensor<int>(new TensorShape(graph.L), graph.V);
             worker.SetInput("cells", cell);
             worker.SetInput("adjacency", near);
-            worker.SetInput("pairs", pairs);
+            worker.SetInput("heed", heed);
             worker.SetInput("links", link);
             worker.SetInput("u", u);
             worker.SetInput("v", v);
@@ -183,6 +204,8 @@ namespace Rift
         void OnDestroy()
         {
             worker?.Dispose();
+            shapeWorker?.Dispose();
+            heed?.Dispose();
             foreach (var piece in debris) if (piece != null) Destroy(piece);
         }
     }

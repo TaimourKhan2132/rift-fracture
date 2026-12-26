@@ -30,14 +30,14 @@ global.window = {}; eval(fs.readFileSync(path.join(folder, "objects.js"), "utf8"
 const bytes = (s, T) => new T(Uint8Array.from(Buffer.from(s, "base64")).buffer);
 (async () => {
   const how = JSON.parse(fs.readFileSync(path.join(folder, "models", model + ".rift")));
-  const session = await ort.InferenceSession.create(Buffer.from(how.onnx, "base64"));
+  const read = s => ort.InferenceSession.create(Buffer.from(s, "base64")), net = { shape: await read(how.shape), hit: await read(how.hit) };
   const out = []; let ms = 0, count = 0;
   for (const o of window.RIFT_OBJECTS) {
     for (const k of ["xyz", "volume", "area", "samples", "hits"]) o[k] = bytes(o[k], Float32Array);
     const g = R.graph(o);
     for (let h = 0; h < 50; h += 7) for (let s = 0; s < 6; s++) {
       const hit = o.hits.slice(3 * h, 3 * h + 3), t = performance.now();
-      const a = await R.network(ort, session, how, g, hit, s, o.strength[s]);
+      const a = await R.network(ort, net, how, g, hit, s, o.strength[s]);
       if (h) { ms += performance.now() - t; count++; }
       out.push({ id: o.id, h, s, link: Array.from(a.link), body: Array.from(a.body), label: Array.from(a.label),
                  rule: Array.from(R.radiusRule(g, hit, o.strength[s])), physics: Array.from(R.physics(g, hit, s).label) });

@@ -13,7 +13,7 @@ namespace Rift
 {
     public class RiftDemo : MonoBehaviour
     {
-        public ModelAsset[] models;
+        public ModelAsset[] models, shapeModels;    // the per-hit and the per-object half of every model
         public TextAsset[] settings;    // one per model, same order
         public TextAsset[] objects;
         public Material standing, looseNetwork, looseRule;
@@ -42,7 +42,7 @@ namespace Rift
                 var holder = new GameObject(side == 0 ? "RIFT" : "Radius rule");
                 var item = holder.AddComponent<RiftObject>();
                 item.method = side == 0 ? Method.Network : Method.RadiusRule;
-                item.Build(objects[index], models[chosen], settings[chosen], standing, side == 0 ? looseNetwork : looseRule);
+                item.Build(objects[index], models[chosen], shapeModels[chosen], settings[chosen], standing, side == 0 ? looseNetwork : looseRule);
                 var bounds = new Bounds();
                 bool first = true;
                 foreach (var r in holder.GetComponentsInChildren<MeshRenderer>())
