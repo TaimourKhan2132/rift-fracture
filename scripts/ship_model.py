@@ -16,9 +16,11 @@ import json
 import shutil
 import warnings
 from pathlib import Path
+from unittest import mock
 
 import torch
 from torch import nn
+from torch.onnx._internal.torchscript_exporter import onnx_proto_utils
 
 from audit_v2 import ROOT
 from big_model import CELL, LINK, load
@@ -71,9 +73,11 @@ def to_onnx(model):
         out = io.BytesIO()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            # The older exporter needs no extra package, so this also runs in the GPU training environment.
-            torch.onnx.export(part.eval(), example, out, input_names=inputs, output_names=outputs,
-                              dynamic_axes=axes, opset_version=17, dynamo=False)
+            # The older exporter builds the file without extra packages. Only its last step asks for `onnx`, to add
+            # onnx-script functions. RIFT has none, so skip that step: the GPU training environment has no `onnx`.
+            with mock.patch.object(onnx_proto_utils, "_add_onnxscript_fn", lambda model, _: model):
+                torch.onnx.export(part.eval(), example, out, input_names=inputs, output_names=outputs,
+                                  dynamic_axes=axes, opset_version=17, dynamo=False)
         return out.getvalue()
     square = {0: "n", 1: "n"}
     shape = export(ShapePart(model), (torch.rand(n, n, 3),), ["pairs"], ["heed"], dict(pairs=square, heed={1: "n", 2: "n"}))
