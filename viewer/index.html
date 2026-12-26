@@ -32,6 +32,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--on)}
   <label>Strength <input id="level" type="range" min="0" max="5" step="1" value="5"><output id="strength">12%</output></label>
   <label><input id="keep" type="checkbox"> Keep damage</label>
   <label><input id="slow" type="checkbox"> Slow motion</label>
+  <label><input id="solo" type="checkbox"> One big view</label>
+  <label><input id="paint" type="checkbox" checked> Color the pieces</label>
   <button id="again">Repeat shot</button><button id="repair">Repair</button>
   <label class="load">Load model<input id="file" type="file" accept=".rift" multiple></label>
 </header>
@@ -41,6 +43,7 @@ main{position:relative;flex:1}canvas{position:absolute;inset:0;width:100%;height
 .view{display:flex;flex-direction:column;justify-content:space-between;border-inline-end:2px solid var(--bar)}.view:last-child{border:0}
 .view select{pointer-events:auto;align-self:start;margin:10px;min-height:44px;max-width:calc(100% - 20px);border:0;border-radius:4px;padding:0 10px;font-weight:500;font-size:16px;background:var(--panel)}
 .view p{margin:10px;padding:8px 12px;border-radius:4px;background:var(--panel);align-self:start;max-width:calc(100% - 20px)}.view b{font:600 22px/1.1 "Barlow Semi Condensed",sans-serif;display:block}
+.solo #views{grid-template:none}.solo .view:not(:last-child){display:none}
 #note{flex:none;margin:0;padding:7px 16px;background:var(--on);color:#fff;font-size:15px}
 body.drop main::after{content:"Drop the .rift file to load it";position:absolute;inset:0;display:grid;place-items:center;background:#ffc61ae0;color:var(--on);font:600 32px "Barlow Semi Condensed",sans-serif}
 @media(max-width:700px){#views{grid-template-columns:none;grid-template-rows:repeat(3,minmax(0,1fr))}.view{flex-direction:row;align-items:start;border-inline-end:0;border-block-end:2px solid var(--bar)}.view p{font-size:14px}.view b{font-size:18px}h1{font-size:20px}header{gap:6px 10px;padding:8px 12px}}
@@ -56,7 +59,7 @@ import * as THREE from "three";
 import { OrbitControls } from "orbit";
 import RAPIER from "rapier";
 const $ = id => document.getElementById(id), note = t => { $("note").textContent = t; $("note").hidden = !t; };
-const HELP = "Click any copy to shoot all three. Drag to look around, scroll to zoom.";
+const HELP = "Click to shoot. Every copy is hit in the same spot. Drag to look around, scroll to zoom.";
 const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
 // ---------------------------------------------------------------- data
@@ -93,6 +96,8 @@ const camera = new THREE.PerspectiveCamera(38, 1, .05, 200), orbit = new OrbitCo
 orbit.enableDamping = !still; orbit.maxPolarAngle = 1.62; orbit.minDistance = 1;
 const PAINT = [0xd9622b, 0xf0a030, 0x2f7f9e, 0x8c4d7e, 0x6b944d, 0xbf3a46].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .85, flatShading: true }));
 const CONCRETE = new THREE.MeshStandardMaterial({ color: 0x9b9a94, roughness: .95, flatShading: true });
+const RUBBLE = [0xa3a199, 0x94928b, 0xadaaa1, 0x8b8a84].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .97, flatShading: true }));
+const paint = k => { const set = $("paint").checked ? PAINT : RUBBLE; return set[(k - 1) % set.length]; };
 const FLOOR = new THREE.MeshStandardMaterial({ color: 0xa3a097, roughness: 1 });
 const puff = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const x = c.getContext("2d"), g = x.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, "rgba(255,255,255,.55)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 
@@ -131,7 +136,7 @@ class View {
     this.fixed = new Map(); this.bodies = []; this.group.clear();
     for (const m of this.cells) {
       const { mid, pos, cell } = m.userData;
-      m.material = CONCRETE; m.position.set(...mid); m.quaternion.identity(); this.group.add(m);
+      m.userData.piece = 0; m.material = CONCRETE; m.position.set(...mid); m.quaternion.identity(); this.group.add(m);
       const hull = RAPIER.ColliderDesc.convexHull(pos);
       if (hull) this.fixed.set(cell, this.world.createCollider(hull.setTranslation(...mid).setCollisionGroups(STANDING)));
     }
@@ -171,7 +176,7 @@ class View {
         // Slightly smaller than drawn, so neighbours that touch exactly do not explode apart.
         const hull = RAPIER.ColliderDesc.convexHull(pos.map(x => x * .97));
         if (hull) this.world.createCollider(hull.setTranslation(...at).setDensity(2400).setFriction(.75).setRestitution(.12).setCollisionGroups(LEAVING), body);
-        mesh.position.set(...at); mesh.material = PAINT[(k - 1) % PAINT.length]; holder.add(mesh); this.alive[c] = 0; gone += o.volume[c];
+        mesh.position.set(...at); mesh.userData.piece = k; mesh.material = paint(k); holder.add(mesh); this.alive[c] = 0; gone += o.volume[c];
       }
       this.bodies.push([body, holder, new THREE.Vector3(...centre)]);
     }
@@ -202,7 +207,7 @@ class View {
     });
   }
 }
-const views = [];
+const views = [], shown = () => $("solo").checked ? views.slice(-1) : views;
 function fillMenus() {
   for (const v of views) { v.menu.replaceChildren(...[...methods].map(([k, m]) => new Option(m.name, k))); v.menu.value = v.choice; }
 }
@@ -212,10 +217,10 @@ let last = null, busy = false;
 async function shoot(point, shot) {
   if (busy) return; busy = true; last = { point, shot };
   const o = objects[$("object").value], level = +$("level").value;
-  if (!$("keep").checked) views.forEach(v => v.bodies.length && v.repair());
+  if (!$("keep").checked) shown().forEach(v => v.bodies.length && v.repair());
   const p = o.fromWorld([point.x, point.y - o.lift, point.z]);
   let hit = p.map((x, k) => (x - o.offset[k]) / o.scale), recorded = 0;
-  if (views.some(v => v.choice === "teacher")) {
+  if (shown().some(v => v.choice === "teacher")) {
     // The simulation was recorded for 50 hits. Move the shot to the nearest one, for every method.
     let best = 1e9;
     for (let h = 0; h < 50; h++) { const d = Math.hypot(...hit.map((x, k) => x - o.hits[3 * h + k])); if (d < best) { best = d; recorded = h; } }
@@ -224,8 +229,8 @@ async function shoot(point, shot) {
   }
   try {
     const answers = [];
-    for (const v of views) answers.push(await v.decide(hit, recorded, level));
-    views.forEach((v, i) => v.shatter(answers[i], point, shot, 1 + recorded * 97 + level));
+    for (const v of shown()) answers.push(await v.decide(hit, recorded, level));
+    shown().forEach((v, i) => v.shatter(answers[i], point, shot, 1 + recorded * 97 + level));
     note(HELP);
   } catch (e) { console.error(e); note("That shot failed: " + e.message); }
   busy = false;
@@ -235,7 +240,7 @@ const ray = new THREE.Raycaster(); let down = null;
 canvas.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
 canvas.addEventListener("pointerup", e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-  for (const v of views) {
+  for (const v of shown()) {
     const r = v.box.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
     camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
@@ -245,15 +250,18 @@ canvas.addEventListener("pointerup", e => {
   }
 });
 function open() {
-  const o = objects[$("object").value]; views.forEach(v => v.load(o));
+  const o = objects[$("object").value]; views.forEach(v => v.load(o)); last = null; aim();
+}
+function aim() {
   const box = new THREE.Box3().setFromObject(views[0].group), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  const wide = innerWidth > 700, reach = Math.max(size.y * 1.25, size.x * (wide ? 1.7 : .95), size.z * 1.2);
+  const wide = innerWidth > 700, solo = $("solo").checked, reach = Math.max(size.y * (solo ? 1.15 : 1.25), size.x * (wide && !solo ? 1.7 : .95), size.z * 1.2);
   orbit.target.copy(mid); camera.position.copy(mid).add(new THREE.Vector3(.55, .28, 1).normalize().multiplyScalar(reach * 1.75)); orbit.update();
-  last = null;
 }
 $("object").onchange = open;
 $("level").oninput = () => $("strength").textContent = 2 * (1 + +$("level").value) + "%";
 $("level").onchange = () => $("keep").checked || repeat();
+$("solo").onchange = () => { document.body.classList.toggle("solo", $("solo").checked); $("keep").checked = $("solo").checked; views.forEach(v => v.repair()); aim(); };
+$("paint").onchange = () => views.forEach(v => v.cells.forEach(m => m.userData.piece && (m.material = paint(m.userData.piece))));
 $("again").onclick = repeat; $("repair").onclick = () => views.forEach(v => v.repair());
 async function take(files) {
   for (const f of files) try { views[2].choice = await addModel(JSON.parse(await f.text())); fillMenus(); note(`Loaded ${f.name}.`); repeat(); }
@@ -268,14 +276,18 @@ addEventListener("drop", e => { e.preventDefault(); document.body.classList.remo
 let clock = performance.now(), owed = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (window.riftFilm) return;                       // scripts/film_viewer.py moves the clock itself
   owed = Math.min(.05, owed + (now - clock) / 1000 * ($("slow").checked ? .2 : 1)); clock = now;
-  while (owed >= 1 / 120) { views.forEach(v => v.step(1 / 120)); owed -= 1 / 120; }
+  while (owed >= 1 / 120) { shown().forEach(v => v.step(1 / 120)); owed -= 1 / 120; }
   orbit.update();
+  draw();
+}
+function draw() {
   const all = canvas.parentElement.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio);
   if (canvas.width !== Math.round(all.width * dpr) || canvas.height !== Math.round(all.height * dpr)) { renderer.setPixelRatio(dpr); renderer.setSize(all.width, all.height, false); }
   renderer.setScissorTest(true);
   const sky = getComputedStyle(document.body).backgroundColor;
-  for (const v of views) {
+  for (const v of shown()) {
     const r = v.box.getBoundingClientRect(), y = all.bottom - r.bottom;
     renderer.setViewport(r.left - all.left, y, r.width, r.height); renderer.setScissor(r.left - all.left, y, r.width, r.height);
     camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
@@ -297,5 +309,5 @@ try {
   const o = objects[0], w = o.toWorld([0, 1, 2].map(k => o.hits[k] * o.scale + o.offset[k]));
   setTimeout(() => last || shoot(new THREE.Vector3(w[0], w[1] + o.lift, w[2]), new THREE.Vector3(.12, .02, 1).normalize()), 600);   // from behind, so the first shot comes towards you
 } catch (e) { console.error(e); note("Could not start: " + e.message); }
-window.riftReady = true; window.riftViews = views;
+window.riftReady = true; window.riftViews = views; window.rift = { THREE, views, shown, shoot, draw, objects, camera, orbit };
 </script></body></html>
