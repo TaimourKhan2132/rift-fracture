@@ -1,9 +1,9 @@
 """Film the break viewer frame by frame (docs clip). Needs playwright and ffmpeg.
 
-    python scripts/film_viewer.py --model p2_128k --out outputs/clip.mp4 [--modules node_modules]
+    python scripts/film_viewer.py --model p2_128k --wall-model h_wall_physics --out outputs/clip.mp4 [--modules node_modules]
 
-Scene 1: the same shots on three copies (teacher recording, radius rule, RIFT).
-Scene 2: RIFT alone, shot after shot on one wall. The pieces are moved by the page's own rigid-body physics.
+First the same shots on three copies (teacher recording, radius rule, RIFT), then RIFT alone,
+shot after shot on one wall. The pieces are moved by the page's own rigid-body physics.
 """
 import argparse
 import subprocess
@@ -37,7 +37,8 @@ SHOOT = """async ([u, v, from, recorded]) => {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--model", required=True, help="shipped model for the slab")
+    parser.add_argument("--wall-model", required=True, help="shipped model trained without walls")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--modules", type=Path, help="local node_modules, when the CDN cannot be reached")
     parser.add_argument("--size", default="1280x720")
@@ -71,7 +72,7 @@ def main():
             #title{position:absolute;inset:auto 0 0 0;background:#ffc61a;color:#1b1a16;padding:9px 18px;font:600 24px/1.2 "Barlow Semi Condensed",sans-serif;z-index:9}""")
         page.evaluate("""() => { const t = document.createElement("div"); t.id = "title"; document.querySelector("main").append(t); }""")
 
-        def scene(title, family, model_only, level, turn, shots, seconds, slow=()):
+        def scene(title, family, model, model_only, level, turn, shots, seconds, slow=()):
             nonlocal count
             page.evaluate("""([title, family, solo, level, model]) => {
               const { objects, views } = window.rift, $ = id => document.getElementById(id);
@@ -80,7 +81,7 @@ def main():
               $("keep").checked = solo; $("paint").checked = !solo; $("level").value = level;
               ["teacher", "rule", "model:" + model].forEach((c, i) => { views[i].choice = views[i].menu.value = c; });
               $("object").value = objects.findIndex(o => o.family === family); $("object").onchange();
-            }""", [title, family, model_only, level, args.model])
+            }""", [title, family, model_only, level, model])
             time, waiting = 0., list(shots)
             while time < seconds:
                 if waiting and time >= waiting[0][0]:
@@ -92,12 +93,12 @@ def main():
                 count += 1
                 time += 1 / 30
         shown = lambda t, hit: (t, 0, 0, 1, hit)
-        scene("Same shot, three answers", "slab", False, 5, .0016, [shown(.5, 0)], 4.2, [(.5, 1.6)])
-        scene("Same shot, three answers", "wall", False, 5, -.0016, [shown(.4, 3)], 4.0, [(.4, 1.4)])
-        scene("Same shot, three answers", "l_corner", False, 5, .002, [shown(.4, 7)], 4.0, [(.4, 1.4)])
-        scene("RIFT alone: every hit is a new prediction on the damaged wall", "wall", True, 4, .0024,
+        # Only show shapes that the network on screen has never been trained on.
+        scene("A slab. This RIFT never trained on slabs", "slab", args.model, False, 5, .0016, [shown(.5, 0)], 4.2, [(.5, 1.6)])
+        scene("A wall. This RIFT never trained on walls", "wall", args.wall_model, False, 5, -.0016, [shown(.4, 3)], 4.2, [(.4, 1.4)])
+        scene("Shot after shot: each hit is a new RIFT prediction on the damaged wall", "wall", args.wall_model, True, 4, .0024,
               [(.5, .25, .45, 1, None), (1.6, .7, .6, 1, None), (2.7, .47, .8, 1, None), (3.8, .85, .3, 1, None),
-               (4.9, .5, .3, 1, None), (6., .12, .75, 1, None), (7.1, .65, .35, 1, None)], 9.5)
+               (4.9, .5, .3, 1, None), (6., .12, .75, 1, None), (7.1, .65, .35, 1, None)], 10.)
         browser.close()
     rate = "2.5" if args.quick else "30"
     args.out.parent.mkdir(parents=True, exist_ok=True)
