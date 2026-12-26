@@ -666,3 +666,114 @@ python scripts\tuned_rule.py
 ```
 
 The queue file `outputs/night/jobs.jsonl` lists every model and its settings. Each finished model keeps them in `result.json`.
+
+## Second overnight queue: model size, the teacher's own noise, and a viewer (26 Dec 2026)
+
+Same laptop, environment and split as the 24 Dec queue. **Arches and beams stay sealed.** Code: `scripts/big_model.py`, `scripts/night_train.py`, `scripts/final_score.py`, `scripts/night_cpu.py`. The models of 24 Dec need the code at commit `53ed4d8`.
+
+### Changes to the model and the decoder
+
+- **Any size.** Width, depth, heads and hidden neurons are settings. Attention looks at distance in cell widths and at which cells touch.
+- **The teacher's formula as an input** (`scripts/impact_physics.py`). fracture-modes turns a push into a jump at every crack with one smoothing solve. The same solve runs on the 256 cells, and its result is given to the network. Without any training this formula alone reaches ARI 0.633 on slabs, about the same as the radius rule. This also corrects the 24 Dec entry: its spring input was a different formula at the wrong scale.
+- **Join limit -0.25 instead of 0.25**, chosen on training families hidden from the model (`final_score.py choose`). There the teacher makes 5.7 pieces, RIFT 7.8 at the old limit and 5.2 at the new one.
+- **Split for speed.** The part of the network that depends only on the object runs once per object, the rest once per hit.
+
+### Size: 300 slabs, 90,000 hits, final decoder
+
+| Method | Parameters | ARI | IoU | F1 | Count MAE | Mean pieces | CPU, 1 thread (ms per hit) | GPU (ms per hit) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Radius rule (B2) | 0 | 0.6353 | 0.5466 | 0.4831 | 5.29 | 3.0 | | |
+| Alone | 9,798 | 0.7005 | 0.6166 | 0.6690 | 2.80 | 8.4 | 3.5 | 3.2 |
+| Taught by the 1.8M model | 9,798 | 0.7026 | 0.6185 | 0.6724 | 2.98 | 8.9 | 4.3 | 5.6 |
+| Alone | 28,042 | 0.7022 | 0.6177 | 0.6736 | 2.88 | 8.8 | 12.2 | 6.6 |
+| **Taught by the 1.8M model** | **28,042** | **0.7038** | **0.6196** | **0.6745** | **2.92** | **8.9** | **8.6** | **4.0** |
+| Alone | 127,586 | 0.7057 | 0.6220 | 0.6768 | 2.93 | 9.0 | 15.1 | 6.0 |
+| 1.8M cut to 3 of 6 layers and a quarter of the hidden neurons | 571,202 | 0.7041 | 0.6198 | 0.6787 | 2.93 | 9.1 | 28.9 | 8.4 |
+| Alone | 1,769,330 | 0.7062 | 0.6220 | 0.6792 | 2.97 | 9.1 | 55.2 | 8.0 |
+
+A 4.9M model got 70 minutes and only 2.6 passes. With the training script's own cutoffs it scores ARI 0.7101, below the 1.8M model (0.7144) and the 128k one (0.7115). It needs 96 ms per hit on one CPU thread.
+
+The teacher makes 7.9 pieces on average. All models beat the radius rule on every metric; the lowest 95% interval for ARI is +0.062 to +0.069 (whole shapes resampled). Network time only, on a laptop that was also running three teacher simulations, so times vary by a few ms.
+
+- **Size is not the limit.** 180 times more parameters add 0.006 ARI.
+- **Teaching a small model with a big one helps a little** (+0.002 ARI). The first scores with fixed cutoffs suggested more (+0.005).
+- **The GPU does not help small models.** Moving one hit to the GPU and back costs as much as the network. It pays off above about 1M parameters.
+
+### More shapes
+
+Trained on 300 shapes instead of 1,200, for the same number of steps, the 28k model scores ARI 0.7010 instead of 0.7022. More shapes of the same kinds would not help.
+
+### Hidden training families (cutoffs of the training script)
+
+| Hidden family | Model | ARI on it | ARI on slabs |
+|---|---|---:|---:|
+| Wall | 28k without the formula | 0.6575 | 0.6897 |
+| Wall | 28k | 0.6672 | 0.6937 |
+| Wall | 128k | 0.6691 | 0.7002 |
+| Round pillar | 28k | 0.5844 | 0.7104 |
+
+The formula helps most on a family the model never saw (+0.010 on walls, one seed).
+
+### The ceiling: how well can this teacher be predicted?
+
+`scripts/night_cpu.py` covers a shape's surface with other triangles, runs the teacher again and labels the same cells with the same hits. With the original triangles it reproduces the stored labels exactly. 16 slabs, 4 extra runs each, three runs left out in turn:
+
+| Prediction | ARI | IoU | F1 | Count MAE |
+|---|---:|---:|---:|---:|
+| Another teacher run | 0.6487 | 0.5588 | 0.6132 | 2.71 |
+| Average of 2 teacher runs | 0.6765 | 0.5896 | 0.6672 | 5.20 |
+| Average of 4 teacher runs | 0.7023 | 0.6169 | 0.6796 | 4.02 |
+| **RIFT 128k** | **0.7109** | **0.6274** | **0.6779** | **2.92** |
+| Radius rule | 0.6350 | 0.5471 | 0.4801 | 5.31 |
+
+Scored against the average of all five runs, **RIFT gets ARI 0.8054 and F1 0.7698, the radius rule 0.7049 and 0.5261.** RIFT has learned the typical break. What it misses is mostly the part of a teacher run that depends on the triangles, which no network can know from the shape.
+
+### A steadier teacher: more modes
+
+The dataset uses 20 fracture modes and d=1 (decision D1). D1 compared that only with 40 modes at d=3. Here everything stays the same except the number of modes, and each teacher runs twice on different triangles (`scripts/mode_pilot.py compare`).
+
+| Family (shapes) | F1, 20 modes with itself | F1, 40 modes with itself | ARI, 20 modes | ARI, 40 modes |
+|---|---:|---:|---:|---:|
+| Slab (8) | 0.604 | **0.737** | 0.649 | **0.706** |
+| Wall (3) | 0.588 | **0.717** | 0.656 | **0.693** |
+| L-corner (3) | 0.588 | **0.711** | 0.620 | **0.677** |
+| Square pillar (3) | 0.451 | **0.635** | 0.636 | **0.653** |
+| Round pillar (3) | 0.415 | **0.651** | 0.502 | **0.591** |
+
+- 80 modes on slabs: ARI 0.728, F1 0.790. A much smaller step for far more time.
+- Twice the cage instead (10,000 faces, 20 modes) changes nothing: ARI 0.653, F1 0.597.
+- 40 modes make more pieces (slabs 11.5 against 7.4) and took about 1.8 times as long. At the measured 44 s per shape for dataset v2, 1,000 shapes would take roughly 22 hours per laptop.
+- **The radius rule gains too.** The holes get rounder: against 40 modes it scores ARI 0.684 on slabs instead of 0.622. RIFT as trained today only ties it on walls (0.690 against 0.688) and loses on round pillars (0.383 against 0.548).
+
+So does RIFT keep its lead when it learns from 40 modes? Small pilot: the 28k model fine-tuned for 5 passes on 37 label sets of 25 training shapes, scored on the 8 slabs relabelled with 40 modes. The control uses the same shapes and steps with the old labels.
+
+| Scored against 40 modes | ARI | IoU | F1 | Count MAE |
+|---|---:|---:|---:|---:|
+| Radius rule | 0.6835 | 0.5928 | 0.5154 | 8.71 |
+| RIFT 28k as it is | 0.7469 | 0.6650 | 0.7279 | 4.32 |
+| Control: 20-mode labels | 0.7472 | 0.6660 | 0.7255 | 4.54 |
+| **40-mode labels** | **0.7543** | **0.6653** | **0.7889** | **3.73** |
+
+**Proposal for the team, not decided:** make dataset v3 with 40 modes, d=1. The pilot covers 8 slabs and one seed. Before the full run, relabel about 200 training and slab shapes, pillars included, train on them, and check that the lead over the radius rule holds on every family.
+
+### Shipping a model
+
+`Ship_Model.cmd` turns a `model.pt` into a `.rift` file for the browser viewer and, if the `RIFT-K1` project is beside the repo, into two ONNX files for the Unity demo. The JavaScript and C# versions match Python: the radius rule and the network's pieces are identical for a model without the formula. With it, the viewer rebuilds the cell shapes from 64 sample points, and its pieces agree with Python at ARI 0.95. **The Unity demo has still not been run inside Unity.**
+
+### Limits
+
+- Slabs have now been looked at very often. The sealed families stay the only clean final test.
+- One seed per model. Differences below about 0.003 ARI mean nothing.
+- The mode comparison uses few shapes.
+- Later hits on a damaged object are shown in the viewer, but neither trained nor scored.
+
+### Reproduce
+
+```bat
+Run_RIFT_Night.cmd
+python scripts\final_score.py choose h_wall_physics h_pround_physics --every 10
+python scripts\final_score.py models p2_128k d_28k_from_1m8
+python scripts\final_score.py ceiling p2_128k
+```
+
+`scripts\night_cpu.py` runs in `rift-teacher`. The queue is `outputs/night/jobs.jsonl`; every `result.json` keeps its settings.
