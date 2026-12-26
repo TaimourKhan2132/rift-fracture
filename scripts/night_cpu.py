@@ -53,7 +53,7 @@ def one(job):
             s = {k: d[k] for k in d.files}
         v, f = load_shape(SOURCE / f"data/rift-arch/shapes/{shape_id:05d}.obj")
         setting = dict(TEACHER, **FINER.get(variant // 100, {}))
-        w, g = (v, f) if variant == 0 else remesh(v, f, EDGES[variant % 100])
+        w, g = (v, f) if variant % 100 == 0 else remesh(v, f, EDGES[variant % 100])
         T = build_teacher(w, g, setting["cage"], setting["d"], setting["modes"], setting["grid_size"],
                           setting["minratio"], SOURCE / "third_party/fracture-modes", display_mesh=False)
         fm = T["fm"]
@@ -93,6 +93,10 @@ def job_list():
     group = lambda name: [i for i in allowed if family[i] == name]
     pick = {n: group(n)[::step] for n, step in
             (("slab", 3), ("wall", 12), ("l_corner", 12), ("pillar_square", 12), ("pillar_round", 12))}
+    # x00 keeps the original triangles: 40-mode labels for training shapes, on their own cells and hits.
+    order = ("wall", "l_corner", "wall", "pillar_square", "wall", "l_corner", "pillar_round")
+    left = {n: iter(group(n)[5::12]) for n in set(order)}
+    pilot = [(next(left[n]), 200) for _ in range(8) for n in order]
     self_check = [(pick["slab"][0], 0), (pick["wall"][0], 0)]
     # Many variants of few shapes: what would the best possible model score, and does a vote help?
     slabs = [(i, v) for v in range(1, 5) for i in pick["slab"][:16]]
@@ -103,7 +107,7 @@ def job_list():
     more = [(i, v) for v in range(5, 9) for i in pick["slab"][:16]]
     # Then one more opinion on many shapes.
     wide = [(i, 1) for i in pick["slab"]]
-    return self_check + slabs + finer + others + more + wide
+    return self_check + slabs + finer + others + pilot + more + wide
 
 
 def main():
