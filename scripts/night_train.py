@@ -7,6 +7,7 @@ code from the queue. Lines may be added while it runs. Finished jobs are skipped
 restarted. Empty files in outputs/night steer it: STOP ends the night, SKIP drops the running job,
 RESTART leaves after the running job so the launcher starts the newest version of this script.
 Each job also has its own time budget (`minutes`): the learning rate reaches zero on time.
+Every finished model is also shipped to the browser viewer (outputs/viewer/index.html).
 Trains on the training split and scores slabs. Arches and beams stay sealed (verified_ids refuses them).
 """
 import argparse
@@ -27,6 +28,7 @@ from audit_v2 import DATA, FINGERPRINT, ROOT
 from big_model import DEFAULTS, BigModel, decodings, load, loss_terms, prune
 from impact_physics import all_physics
 from night_model import score
+from ship_model import HitPart, ShapePart, put_viewer_beside_models, ship
 from validate_rules import radius_groups, verified_ids
 
 OUT = ROOT / "outputs/night"
@@ -179,7 +181,6 @@ def rule_scores(data, which):
 @torch.inference_mode()
 def latency(folder, data):
     """Milliseconds for one hit on this laptop: GPU, and CPU with one thread and with four."""
-    from ship_model import HitPart, ShapePart
     model, result = load(folder / "model.pt"), {}
     k = torch.tensor([0], device=data.device)
     g = data.graph(k)
@@ -374,6 +375,11 @@ def main():
             print(f"{datetime.now():%H:%M} start {name}", flush=True)
             train(name, cfg, data, deadline)
             latency(OUT / name, data)
+            try:
+                put_viewer_beside_models()
+                print(f"   {name} is in the viewer: {ship(OUT / name / 'model.pt')[0][0]}", flush=True)
+            except Exception as problem:                     # the model itself is safe on disk
+                print(f"   {name} could not be shipped to the viewer: {problem}", flush=True)
         except Skip as skip:
             (OUT / name / "error.txt").write_text(str(skip))
             print(f"   {name} {skip}", flush=True)
