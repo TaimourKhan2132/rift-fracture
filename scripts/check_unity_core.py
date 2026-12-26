@@ -20,7 +20,7 @@ from big_model import load
 from export_unity import sample_points
 from fracture_metrics import fragments
 from impact_physics import shape_physics
-from night_score import group_loose, outline
+from night_score import group_loose, hole
 from ship_model import DECODE, to_onnx
 from validate_rules import radius_groups
 
@@ -136,8 +136,8 @@ def main():
             lines = csharp("group", head + [f"0 0 0|{text(a)}|{tail}" for a in answers])
             for line, a in zip(lines, answers):
                 odds = (a - np.log(weight))[None]
-                hole = outline("link", DECODE["cut"], links, odds, None, volume.astype(float))[0]
-                want = fragments(links, group_loose(links, hole, -odds[0], area, [DECODE["join"]])[0][None], volume.astype(float))[0]
+                loose = hole(links, odds, volume.astype(float), DECODE["cut"])[0]
+                want = fragments(links, group_loose(links, loose, -odds[0], area, [DECODE["join"]])[0][None], volume.astype(float))[0]
                 same += np.array_equal(want, np.array(line.split(), int))
             count += len(cases)
     print(f"{count} hits: largest logit difference {worst:.1e}, same pieces {same}, same radius rule {rule_same}")

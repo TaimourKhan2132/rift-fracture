@@ -17,7 +17,7 @@ from audit_v2 import ROOT
 from big_model import load
 from fracture_metrics import fragments, scores
 from impact_physics import shape_physics
-from night_score import group_loose, outline
+from night_score import group_loose, hole
 from ship_model import VIEWER, ship
 from validate_rules import radius_groups
 
@@ -84,8 +84,8 @@ def main():
         link, body = out["link"][0, 0].numpy(), out["body"][0, 0].numpy()
         worst = max(worst, np.abs(link - r["link"]).max())
         odds = link - np.log(how["posWeight"])
-        hole = outline(how["outline"], how["cut"], links, odds[None], body[None], vol)[0]
-        want = fragments(links, group_loose(links, hole, -odds, area, [how["join"]])[0][None], vol)
+        loose = hole(links, odds[None], vol, how["cut"])[0]
+        want = fragments(links, group_loose(links, loose, -odds, area, [how["join"]])[0][None], vol)
         same += np.array_equal(want[0], r["label"])
         agree.append(scores(want, np.array([r["label"]]), links, vol)["ari"][0])
         zone = radius_groups(c["cell_centroid"], vol, c["hit_point"], c["strength"])[row]
