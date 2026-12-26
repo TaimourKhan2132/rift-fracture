@@ -6,6 +6,7 @@
 Or drag a model.pt file onto Ship_Model.cmd. It writes
     outputs/viewer/models/<name>.rift            drop it into the viewer page (outputs/viewer/index.html)
     <unity>/Assets/RiftDemo/Models/<name>.onnx   with _shape.onnx and .json, picked up by the demo scene (key M switches)
+If the Unity project has no demo yet, the scripts and the objects (made by export_unity.py) are copied in first.
 A .rift file is plain JSON: the ONNX network plus the settings needed to read its answers.
 """
 import argparse
@@ -107,6 +108,13 @@ def ship(path, name=None, unity=None, decode=DECODE):
         assets = Path(unity) / "Assets"
         if not assets.is_dir():
             raise SystemExit(f"{unity} is not a Unity project (no Assets folder)")
+        packed = ROOT / "outputs/unity/RiftDemo/Generated"
+        if not (assets / "RiftDemo/RiftCore.cs").exists():
+            if not packed.is_dir():
+                raise SystemExit("No objects for Unity yet. Run scripts/export_unity.py first.")
+            shutil.copytree(ROOT / "unity/RiftDemo", assets / "RiftDemo", dirs_exist_ok=True)
+            shutil.copytree(packed, assets / "RiftDemo/Generated", dirs_exist_ok=True)
+            done.append(assets / "RiftDemo")
         target = assets / "RiftDemo/Models"
         target.mkdir(parents=True, exist_ok=True)
         (target / f"{name}_shape.onnx").write_bytes(shape)
