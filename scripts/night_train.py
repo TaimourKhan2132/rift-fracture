@@ -176,6 +176,42 @@ def rule_scores(data, which):
     return finish(totals)["B2"]
 
 
+@torch.inference_mode()
+def latency(folder, data):
+    """Milliseconds for one hit on this laptop: GPU, and CPU with one thread and with four."""
+    from ship_model import HitPart, ShapePart
+    model, result = load(folder / "model.pt"), {}
+    k = torch.tensor([0], device=data.device)
+    g = data.graph(k)
+    hits, strength, _ = data.impacts(k, torch.zeros(1, 1, dtype=torch.long, device=data.device), g)
+    cell, link, pair = model.inputs({key: v.cpu() for key, v in g.items()}, hits.cpu(), strength.cpu())
+    given = [cell[0, 0], link[0, 0], None, g["adj"][0].cpu(), *g["links"][0].cpu().T]
+    for name, device, threads in (("gpu", "cuda", 0), ("cpu_1_thread", "cpu", 1), ("cpu_4_threads", "cpu", 4)):
+        if device == "cuda" and data.device != "cuda":
+            continue
+        before = torch.get_num_threads()
+        if threads:
+            torch.set_num_threads(threads)
+        shape, hit = ShapePart(model).to(device).eval(), HitPart(model).to(device).eval()
+        x = [t if t is None else t.to(device) for t in given]
+        wait = torch.cuda.synchronize if device == "cuda" else (lambda: None)
+
+        def timed(run, count):
+            times = []
+            for _ in range(count):
+                started = time.perf_counter()
+                run()
+                wait()
+                times.append(1000 * (time.perf_counter() - started))
+            return round(float(np.median(times[count // 4:])), 3)
+        x[2] = shape(pair[0].to(device))
+        # On the GPU the answer must come back to the CPU, where the pieces are grouped.
+        result[name] = dict(per_hit=timed(lambda: [o.cpu() for o in hit(*x)], 60), per_object=timed(lambda: shape(pair[0].to(device)), 12))
+        torch.set_num_threads(before)
+    (folder / "latency.json").write_text(json.dumps(result))
+    print(f"   {folder.name}: " + ", ".join(f"{k} {v['per_hit']} ms per hit" for k, v in result.items()), flush=True)
+
+
 class Skip(Exception):
     pass
 
@@ -304,6 +340,9 @@ def main():
         sys.exit("The radius rule does not match docs/data-log.md, so the scoring cannot be trusted. Stopping.")
     (OUT / "rule.json").write_text(json.dumps(rule))
     waiting = False
+    for folder in sorted(OUT.iterdir()):
+        if (folder / "model.pt").exists() and (folder / "result.json").exists() and not (folder / "latency.json").exists():
+            latency(folder, data)
     while datetime.now() < deadline and not (OUT / "STOP").exists():
         if (OUT / "RESTART").exists():
             (OUT / "RESTART").unlink()
@@ -334,6 +373,7 @@ def main():
             name, cfg = read_config(job)
             print(f"{datetime.now():%H:%M} start {name}", flush=True)
             train(name, cfg, data, deadline)
+            latency(OUT / name, data)
         except Skip as skip:
             (OUT / name / "error.txt").write_text(str(skip))
             print(f"   {name} {skip}", flush=True)
