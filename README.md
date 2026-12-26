@@ -32,11 +32,12 @@ The goal: breaks close to a physics-based reference, at roughly the cost of toda
 3. **Network (fast).** Graph layers written as dense matrix multiplies (decision D4, so they run correctly on Unity Sentis' CPU backend), plus attention between all cells with a learned distance penalty. Inputs are geometry, the hit point and the requested strength only. Hit direction is not an input, because the teacher's breaks do not depend on it (decision D2).
 4. **Two-step decoder.** First mark the cells knocked loose from the main body, then join loose cells into pieces by their strongest average bond. Its two cutoffs are chosen on training families, never on validation.
 
-## `02` &nbsp;Status (24 Dec 2026)
+## `02` &nbsp;Status (26 Dec 2026)
 
 - **Week-1 feasibility test** (27 Oct – 7 Nov 2026): passed, GO approved. [`docs/kill-test-log.md`](docs/kill-test-log.md)
 - **Phase 1, the RIFT-Arch dataset:** done. **2,000 shapes in 7 families** (walls, L-corners, arches, slabs, beams, square and round pillars), each with 50 hits at six strengths on 256 cells: **600,000 labelled cases**. All 2,000 passed the v2 audit on 19 Dec. [Data log](docs/data-log.md#v2-audit-and-validation-baselines-19-dec-2026)
-- **Phase 2, training:** in progress. The pilot (19 Dec), full-data GPU runs 1–3 (19–21 Dec) and an overnight queue of model variants (24 Dec) are logged in [`docs/data-log.md`](docs/data-log.md#overnight-gpu-queue-attention-a-two-step-decoder-and-hidden-family-tests-24-dec-2026).
+- **Phase 2, training:** in progress. The pilot (19 Dec), full-data GPU runs 1–3 (19–21 Dec) and an overnight queue of model variants (24 Dec) are logged in [`docs/data-log.md`](docs/data-log.md#overnight-gpu-queue-attention-a-two-step-decoder-and-hidden-family-tests-24-dec-2026). A second queue (26 Dec) tested model size, distillation and the teacher's own noise: [log](docs/data-log.md#second-overnight-queue-model-size-the-teachers-own-noise-and-a-viewer-26-dec-2026).
+- **Viewer:** drag a trained `model.pt` onto `Ship_Model.cmd` and shoot at objects in the browser, side by side with the teacher and the radius rule.
 - **Unity demo:** scripts in [`unity/RiftDemo`](unity/RiftDemo/README.md) compile, and their core matches Python outside Unity. They have not been run inside Unity yet.
 
 ## `03` &nbsp;Data split
@@ -58,23 +59,28 @@ v2-family-v1, fixed before any scoring.
 <details>
 <summary><b>Exact numbers</b> (validation slabs, 90,000 hits)</summary>
 
-Best model from the 24 Dec queue: graph network with attention, decoder cutoffs fixed beforehand. The baseline is the radius rule B2 (break off the cells nearest the hit until the requested share of volume is reached).
+Graph network with attention, decoder cutoffs fixed beforehand on hidden training families. The chart above shows the 24 Dec model. The baseline is the radius rule B2 (break off the cells nearest the hit until the requested share of volume is reached).
 
 | Method | ARI | Detached-volume IoU | Break-link F1 | Fragment-count MAE | Mean pieces |
 |---|---:|---:|---:|---:|---:|
 | Radius rule (B2) | 0.6353 | 0.5466 | 0.4831 | 5.29 | 3.01 |
 | Radius rule tuned on training families | 0.6378 | 0.5422 | 0.5316 | 4.89 | 3.68 |
-| **RIFT, attention, seed 2026** | **0.7004** | **0.6153** | **0.6946** | **4.88** | 12.11 |
-| RIFT, attention, seed 2027 | 0.6976 | 0.6128 | 0.6943 | 4.98 | 12.21 |
+| RIFT, 24 Dec, 22k parameters | 0.7004 | 0.6153 | **0.6946** | 4.88 | 12.11 |
+| **RIFT, 26 Dec, 28k parameters, taught by a 1.8M model** | 0.7038 | 0.6196 | 0.6745 | **2.92** | 8.9 |
+| RIFT, 26 Dec, 128k parameters | **0.7057** | **0.6220** | 0.6768 | 2.93 | 9.0 |
 
-95% intervals of RIFT (seed 2026) minus B2, resampling whole shapes: ARI +0.062 to +0.069, IoU +0.065 to +0.073, F1 +0.209 to +0.214. With one training family hidden at a time, RIFT beats the radius rule on every hidden family (ARI 0.59–0.70 against 0.34–0.65).
+The 26 Dec decoder joins loose cells more readily: the piece count is much closer to the teacher's (7.9), for a slightly lower link F1. Size barely matters: 1.8M parameters reach ARI 0.7062.
 
-Speed outside Unity, one CPU thread: about 5.3 ms per hit (features 0.5 ms, network 4.6 ms, grouping 0.2 ms).
+**The teacher's own noise sets the limit.** Run again on other triangles of the same slab, the teacher agrees with itself at ARI 0.65. RIFT predicts such a run at 0.71, and the average of five runs at 0.81 (radius rule: 0.64 and 0.70).
+
+95% interval of the 28k model minus B2, resampling whole shapes: ARI +0.065 to +0.072. On 24 Dec, with one training family hidden at a time, RIFT beat the radius rule on every hidden family (ARI 0.59–0.70 against 0.34–0.65).
+
+Speed outside Unity on the RTX 4050 laptop, network only, 28k model: about 9 ms per hit on one CPU thread, 5 ms on four, 4 ms on the GPU.
 
 </details>
 
 > [!IMPORTANT]
-> **Limits.** Slabs were looked at many times while comparing models, so only the sealed families can give a clean final number. RIFT still makes too many small pieces (12.1 per slab hit against the teacher's 7.9), and its fragment-count error only ties the tuned radius rule. All scores compare to one teacher run per shape, and the teacher agrees with a re-meshed copy of the same wall at only about 0.65–0.68 ARI, so scores near 1 are not expected. Unity timing is still open.
+> **Limits.** Slabs were looked at many times while comparing models, so only the sealed families can give a clean final number. All scores in the table compare to one teacher run per shape, so scores near 1 are not expected. Later hits on a damaged object are shown in the viewer but not scored. Unity timing is still open.
 
 ## `05` &nbsp;Repository map
 
@@ -84,7 +90,9 @@ Speed outside Unity, one CPU thread: about 5.3 ms per hit (features 0.5 ms, netw
 | `scripts/run_dataset.bat`, `scripts/dataset_control.py` | Long runs with pause, stop, backups and automatic restart |
 | `scripts/audit_v2.py`, `scripts/validate_rules.py` | Release audit, family split, radius and fixed-group baselines |
 | `scripts/train_pilot.py`, `scripts/train_full.py` | Phase 2 pilot and full-data training (MLP and GNN) |
-| `scripts/night_train.py`, `scripts/night_model.py`, `scripts/night_score.py` | Overnight queue of model variants and the two-step decoder |
+| `scripts/night_train.py`, `scripts/big_model.py`, `scripts/impact_physics.py` | Overnight queue: models of any size, distillation, pruning |
+| `scripts/final_score.py`, `scripts/night_score.py` | Two-step decoder, final scores, the teacher's own ceiling |
+| `Ship_Model.cmd`, `viewer/` | Drag a trained model in, watch it break things in the browser and in Unity |
 | `scripts/export_unity.py`, `scripts/check_unity_core.py` | ONNX export for Unity and a C#-against-Python check |
 | `scripts/check_env.py` | Teacher environment check (must pass 20/20) |
 | `scripts/test_*.py` | Unit tests: split, graph reconstruction, metrics, symmetry, GPU scorer |
@@ -141,7 +149,7 @@ Full-data runs use `rift-train-gpu`; the overnight queue uses the local `.venv`.
 ```bat
 python scripts\train_full.py --no-xyz --cosine --seeds 2026,2027,2028 --epochs 12 --every 2 --out phase2_run3
 Run_RIFT_Night.cmd
-python scripts\night_score.py score outputs\night\b10_attention --outline link --cut .25 --join .25
+python scripts\final_score.py models p2_128k d_28k_from_1m8
 ```
 
 `Run_RIFT_Night.cmd` trains every job in `outputs/night/jobs.jsonl` and stops by itself at 09:30. A job holds settings only; the script never runs code from the queue.
@@ -149,15 +157,22 @@ python scripts\night_score.py score outputs\night\b10_attention --outline link -
 </details>
 
 <details>
-<summary><b>Unity export</b></summary>
+<summary><b>Viewer and Unity</b></summary>
 
 <br>
 
-The check needs `onnxruntime` and `dotnet`.
+Drag a `model.pt` onto `Ship_Model.cmd`. It opens the viewer page and, if the `RIFT-K1` project is beside the repo, fills the Unity demo. The objects are packed once (needs `manifold3d`):
 
 ```bat
-python scripts\export_unity.py --model outputs\night\h_wall_att\model.pt --ids 12,20,28,43,59,103
-python scripts\check_unity_core.py --model outputs\night\h_wall_att\model.pt
+python scripts\viewer_objects.py
+python scripts\export_unity.py --ids 12,20,28,43,59,103
+```
+
+The checks need `onnxruntime`, `dotnet` and Node:
+
+```bat
+python scripts\check_unity_core.py outputs\night\p2_128k\model.pt
+python scripts\check_viewer.py outputs\night\p2_128k\model.pt --modules node_modules
 ```
 
 Then follow [`unity/RiftDemo/README.md`](unity/RiftDemo/README.md).
